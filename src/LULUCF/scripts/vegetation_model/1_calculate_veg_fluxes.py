@@ -48,6 +48,7 @@ https://app.asana.com/1/25496124013636/task/1206230383901961/comment/12106415042
 #TODO update 1km drivers to correct year. Currently using through 2023. (But this would also mean changing it for zonal stats, including organic soil and mineral soil zstats. So, need to think through that.)
 #TODO Migrate inputs and outputs to new lcl bucket
 #TODO Update through 2025
+#TODO Set storage class to cheaper type when uploading outputs   aws s3 cp <src> <dst> --storage-class INTELLIGENT_TIERING
 #TODO Mel Update mangrove branches with 2015-2020 data only and use new NoData vs. 0 convention (discuss with David before implementing)
 #TODO Review AI audit of repo from Craig Mills (Slack) for any other issues to address
 """
@@ -933,7 +934,7 @@ def vegetation_fluxes(in_dict_uint8, in_dict_uint16, in_dict_int16, in_dict_int3
                             c_dens_in_for_gain = c_dens_in
                         else:  # Gain of trees in other land covers (222) (uses c_dens_in_empty because ToF have no residual carbon in any pool. Causes mass-balance issue if there's residual deadwood or litter C.)
                             state_out = nu.accrete_node(node, 2)
-                            RF_AGC_final_cell = cn.trees_outside_forests_agc_rf_max
+                            RF_AGC_final_cell = cn.trees_outside_forests_agc_rf_mid
                             RF_BGC_final = RF_AGC_final_cell * r_s_ratio_non_mang
                             deadwood_c_ratio = 0
                             litter_c_ratio = 0
@@ -1221,7 +1222,7 @@ def vegetation_fluxes(in_dict_uint8, in_dict_uint16, in_dict_int16, in_dict_int3
                                             litter_c_ratio=litter_c_ratio_non_mang
                                 else:  # Trees in other land covers not disturbed in the current interval (42222->422229/422222)
                                     node = nu.accrete_node(node, 2)
-                                    RF_AGC_final_cell = cn.trees_outside_forests_agc_rf_max
+                                    RF_AGC_final_cell = cn.trees_outside_forests_agc_rf_mid
                                     RF_BGC_final = RF_AGC_final_cell * r_s_ratio_non_mang
                                     c_pools_EF_fire_CO2 = cn.agc_emissions_only
                                     c_pools_EF_fire_non_CO2 = cn.agc_emissions_only

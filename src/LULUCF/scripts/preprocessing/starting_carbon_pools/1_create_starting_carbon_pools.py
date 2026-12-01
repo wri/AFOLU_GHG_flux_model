@@ -299,7 +299,7 @@ def create_starting_C_densities(in_dict_uint8, in_dict_uint16, in_dict_int16,
                         agc_LC_masked_out_cell = years_of_regrowth * planted_forest_AGC_RF_cell
                         LC_masked_state = 3
                     elif not tall_veg_LC:   # For trees in other land uses
-                        agc_LC_masked_out_cell = years_of_regrowth * cn.trees_outside_forests_agc_rf_max
+                        agc_LC_masked_out_cell = years_of_regrowth * cn.trees_outside_forests_agc_rf_mid
                         LC_masked_state = 4
                     else:   # For everything else
                         agc_LC_masked_out_cell = years_of_regrowth * natural_forest_growth_curve_pattern_cell

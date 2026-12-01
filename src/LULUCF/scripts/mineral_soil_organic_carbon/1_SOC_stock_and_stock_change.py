@@ -34,6 +34,8 @@ python -m src.utilities.create_cluster -n 200 -t 1 -m 8 -cn mineral_soil
 python -m src.LULUCF.scripts.mineral_soil_organic_carbon.1_SOC_stock_and_stock_change -cn mineral_soil -mt standard -mpd global -cshp s3://gfw2-data/climate/AFOLU_flux_model/fishnet_1x1deg/20250429/fishnet_GADM41_1x1deg__spatial_join_intersect__20250428__center_in.shp -ln "This is intended to be the definitive SOC timeseries creation for 2000-2022."
 
 Based on https://chatgpt.com/g/g-vK4oPfjfp-coding-assistant/c/6877a34b-02cc-800a-88cc-a123cdc9ed1b
+
+#TODO Change output stock year to a middle year of the interval (e.g., 2000/2005 becomes 2002 or 2003). Not sure about the output change year.
 """
 
 import argparse
