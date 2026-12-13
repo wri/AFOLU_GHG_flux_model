@@ -61,8 +61,11 @@ python -m src.LULUCF.synthesis.scripts.1_LULUCF_flux_summation -cn LULUCF_summat
 
 #TODO Parallelize 10x10 deg tile uploads in create_10x10_deg_geotif_from_zarr, per Claude session 'LULUCF 30-m outputs script'. Applies to veg, SOC, and LULUCF. Haven't tried at all.
 #TODO Parallelize outer loop for var in LULUCF_OUTPUTS_TO_ZARR: with max_workers=2 to speed 10x10 deg uploads (separate from change to create_10x10_deg_geotif_from_zarr, per Claude session 'LULUCF 30-m outputs script'
-#TODO Figure out why LULUCF chunk stats emissions and the emissions from the zonal stats-based LULUCF table don't match by 0.024 Gt CO2/yr, as described in https://app.asana.com/1/25496124013636/task/1215782176192854/comment/1215782176192873?focus=true
+#TODO Include adaptive scaling (shutting down workers as tasks finish because 10x10 tiles run so long) using Coiled's cluster.adapt
+
+#TODO I had to modify this code a bit to make it backward compatible with the v1.0.5 veg outputs (e.g., s3 paths). TODOs below.
 #TODO Include output for total carbon density (vegetation + soil) (need to use different SOC blocks for different vegetation years)
+#TODO Figure out why LULUCF chunk stats emissions and the emissions from the zonal stats-based LULUCF table don't match by 0.024 Gt CO2/yr, as described in https://app.asana.com/1/25496124013636/task/1215782176192854/comment/1215782176192873?focus=true
 """
 
 import argparse
@@ -107,9 +110,14 @@ ORG_SOIL_BLOCK2_ZARR_IDX = 4   # 2021-2024 block
 
 
 # Variable names within source zarrs
-VEG_EMIS_VAR     = f"{cn.gross_emis_all_C_pools_all_gases_pattern}{cn.flux_density_pixel_meaning}"
-VEG_REMOVALS_VAR = f"{cn.gross_removals_all_C_pools_pattern}{cn.flux_density_pixel_meaning}"
-VEG_NET_VAR      = f"{cn.net_flux_all_C_pools_all_gases_pattern}{cn.flux_density_pixel_meaning}"
+# TODO Changed veg variable names to work with v1.0.5. Need to return
+# VEG_EMIS_VAR     = f"{cn.gross_emis_all_C_pools_all_gases_pattern}{cn.flux_density_pixel_meaning}"
+# VEG_REMOVALS_VAR = f"{cn.gross_removals_all_C_pools_pattern}{cn.flux_density_pixel_meaning}"
+# VEG_NET_VAR      = f"{cn.net_flux_all_C_pools_all_gases_pattern}{cn.flux_density_pixel_meaning}"
+VEG_EMIS_VAR     = f"gross_emissions__all_C_pools__all_gases__MgCO2e_ha_yr"
+VEG_REMOVALS_VAR = f"gross_removals__all_C_pools__MgCO2_ha_yr"
+VEG_NET_VAR      = f"net_flux__all_C_pools__all_gases__MgCO2e_ha_yr"
+
 SOC_LOSS_VAR     = f"{cn.SOC_loss_min_soil_extent_pattern}{cn.flux_density_pixel_meaning}"
 SOC_GAIN_VAR     = f"{cn.SOC_gain_min_soil_extent_pattern}{cn.flux_density_pixel_meaning}"
 SOC_NET_VAR      = f"{cn.SOC_net_min_soil_extent_pattern}{cn.flux_density_pixel_meaning}"
@@ -528,8 +536,10 @@ def main(cluster_name, model_type,
     # -----------------------------------------------------------------------
     # Step 2: Build source zarr paths
     # -----------------------------------------------------------------------
-    veg_zarr_path = zu.create_zarr_path(cn.veg_outputs_path_zarr, cn.chunk_dims, veg_date, main_logger,
-                                        cn.veg_model_version_underscore, model_type, veg_model_path_description)
+    #TODO Forcing this back to use the v1.0.5 zarr
+    # veg_zarr_path = zu.create_zarr_path(cn.veg_outputs_path_zarr, cn.chunk_dims, veg_date, main_logger,
+    #                                     cn.veg_model_version_underscore, model_type, veg_model_path_description)
+    veg_zarr_path = 's3://gfw2-data/climate/AFOLU_flux_model/LULUCF/outputs_vegetation/version_1_0_5__standard__global/mega_zarr/annual_intervals/4000_pixels/20260130/vegetation_zarr.zarr/'
 
     soc_zarr_path = zu.create_zarr_path(cn.SOC_path_zarr, cn.chunk_dims, soc_date, main_logger,
                                          cn.SOC_model_version_underscore, model_type, soc_model_path_description)
