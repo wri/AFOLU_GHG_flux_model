@@ -59,9 +59,7 @@ Full run (150 workers based on discussion with Claude session 'LULUCF 30-m outpu
 python -m src.utilities.create_cluster -n 150 -t 1 -m 64 -cn LULUCF_summation
 python -m src.LULUCF.synthesis.scripts.1_LULUCF_flux_summation -cn LULUCF_summation -mt standard -mpd global -cshp s3://gfw2-data/climate/AFOLU_flux_model/fishnet_1x1deg/20250429/fishnet_GADM41_1x1deg__spatial_join_intersect__20250428__center_in.shp --veg_date 20260130 --veg_mpd global --soc_date 20260611 --soc_mpd global --create_zarr --log_note "LULUCF v1.0.0 fluxes: veg v1.0.5 + SOC v1.0.1 + org soil v1.0.1, 2016-2024."
 
-#TODO Parallelize 10x10 deg tile uploads in create_10x10_deg_geotif_from_zarr, per Claude session 'LULUCF 30-m outputs script'. Applies to veg, SOC, and LULUCF. Haven't tried at all.
 #TODO Parallelize outer loop for var in LULUCF_OUTPUTS_TO_ZARR: with max_workers=2 to speed 10x10 deg uploads (separate from change to create_10x10_deg_geotif_from_zarr, per Claude session 'LULUCF 30-m outputs script'
-#TODO Include adaptive scaling (shutting down workers as tasks finish because 10x10 tiles run so long) using Coiled's cluster.adapt
 
 #TODO I had to modify this code a bit to make it backward compatible with the v1.0.5 veg outputs (e.g., s3 paths). TODOs below.
 #TODO Include output for total carbon density (vegetation + soil) (need to use different SOC blocks for different vegetation years)
@@ -632,6 +630,10 @@ def main(cluster_name, model_type,
 
     n_workers_start = len(client.scheduler_info()["workers"])
 
+    if not run_local:
+        cluster.adapt(minimum=1, maximum=n_workers_start)
+        main_logger.info(f"Adaptive scaling enabled: minimum=1, maximum={n_workers_start}")
+
     futures = [
         client.submit(
             calculate_LULUCF_fluxes,
@@ -659,34 +661,6 @@ def main(cluster_name, model_type,
             all_stats.extend(result[1])
 
         main_logger.info(f"Tile {n_done}/{n_total} done ({n_remaining} remaining): {uu.timestr()}")
-
-        # Progressive retirement: once remaining work is less than the
-        # starting worker count, there are guaranteed idle workers.
-        # retire_workers() is graceful — Dask will not assign new tasks to
-        # flagged workers; each drains its current task before shutting down,
-        # ensuring logs are fully streamed to Coiled before the instance exits.
-        # It only shuts down workers that are idle (not processing a task).
-        # The >= 5 threshold avoids repeated API calls at the very tail end.
-        # This could perhaps also be done with Coiled's cluster.adapt, which reduces workers as they're not needed.
-        # But I didn't try that.
-        if not run_local and n_remaining < n_workers_start:
-            workers_info = client.scheduler_info()["workers"]
-            current_count = len(workers_info)
-            desired_count = max(1, n_remaining)
-            surplus = current_count - desired_count
-            if surplus >= 5:
-                idle_ids = [
-                    wid for wid, info in workers_info.items()
-                    if not info.get("processing")
-                ]
-                to_retire = idle_ids[:surplus]
-                if to_retire:
-                    time.sleep(15)
-                    client.retire_workers(to_retire, close_workers=True)
-                    main_logger.info(
-                        f"Retired {len(to_retire)} idle workers: {current_count} → {current_count - len(to_retire)} "
-                        f"({n_remaining} tiles remaining)"
-                    )
 
     del futures
     client.run(gc.collect)
