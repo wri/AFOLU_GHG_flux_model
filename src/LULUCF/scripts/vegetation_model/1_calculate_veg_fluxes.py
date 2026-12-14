@@ -1868,14 +1868,11 @@ def calculate_and_upload_vegetation_fluxes(bounds, primary_forest_RF_array, part
         float_outputs = {key: value for key, value in out_dict_all_dtypes.items() if value[1].startswith('float')}
         int_outputs = {key: value for key, value in out_dict_all_dtypes.items() if not value[1].startswith('float')}
 
-        upload_tasks = uu.save_and_upload_small_raster_set(bounds, chunk_length_pixels, tile_id, bounds_str, float_outputs, is_large_run, logger_worker, np.nan)
-        upload_tasks += uu.save_and_upload_small_raster_set(bounds, chunk_length_pixels, tile_id, bounds_str, int_outputs, is_large_run, logger_worker, None)
-
         lu.print_and_log(f"Upload tasks created for {bounds_str} in {tile_id}. Uploading now: {uu.timestr()}", False, logger_worker)
-
-        # Execute uploads in parallel
-        with ThreadPoolExecutor(max_workers=3) as executor:
-            executor.map(lambda args: uu.upload_raster_to_s3(*args), upload_tasks)
+        uu.save_and_upload_small_raster_set(bounds, chunk_length_pixels, tile_id, bounds_str, float_outputs,
+                                            is_large_run, logger_worker, np.nan, max_workers=15)
+        uu.save_and_upload_small_raster_set(bounds, chunk_length_pixels, tile_id, bounds_str, int_outputs, is_large_run,
+                                            logger_worker, None, max_workers=15)
 
         upload_end_time = time.time()
         lu.print_and_log(f"Uploads completed for {bounds_str} in {tile_id} in {round(upload_end_time - upload_start_time)} seconds: {uu.timestr()}", False, logger_worker)
