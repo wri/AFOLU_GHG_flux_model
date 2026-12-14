@@ -170,12 +170,33 @@ def upload_raster_to_s3(file_path, bucket, s3_key):
         print(f"Upload failed for {s3_key}: {e}")
 
 
-# Saves arrays as rasters locally, then makes a list of tasks of rasters to upload. Does not actually upload.
+# From Claude conversation 'LULUCF 30-m outputs script'
+def _write_and_upload_one(task):
+    """Write one GeoTIF to /tmp/, upload to S3, then delete the local file."""
+    file_name, bucket, s3_key, data_array, data_type, transform, chunk_length_pixels, no_data_val = task
+    local_path = f"/tmp/{file_name}"
+    open_kwargs = dict(driver='GTiff', width=chunk_length_pixels, height=chunk_length_pixels,
+                       count=1, dtype=data_type, crs='EPSG:4326', transform=transform,
+                       compress='lzw', tiled=True, blockxsize=4000, blockysize=4000)
+    if no_data_val is not None:
+        open_kwargs['nodata'] = no_data_val
+    with rasterio.open(local_path, 'w', **open_kwargs) as dst:
+        dst.write(data_array, 1)
+    s3_client = boto3.client("s3")
+    s3_client.upload_file(local_path, bucket, s3_key)
+    os.remove(local_path)
+
+
+# Saves arrays as rasters locally, then uploads to S3.
+# When max_workers is set, write and upload are combined into a single parallel step
+# (each thread writes its file then immediately uploads it, so writes and uploads overlap).
+# When max_workers is None (legacy), writes are sequential and upload_tasks is returned
+# for the caller to upload separately.
 # NoData value for outputs is optional.
-# Parallelization based on https://chatgpt.com/g/g-vK4oPfjfp-coding-assistant/c/67cf3a32-1bdc-800a-89c9-3ac153d999d4
+# Threading with max_workers is from Claude session 'LULUCF 30-m outputs script'
 def save_and_upload_small_raster_set(bounds, chunk_length_pixels, tile_id,
                                      bounds_str, output_dict, is_final, logger_worker,
-                                     no_data_val=None):
+                                     no_data_val=None, max_workers=None):
 
     upload_tasks = []
 
@@ -185,8 +206,23 @@ def save_and_upload_small_raster_set(bounds, chunk_length_pixels, tile_id,
 
     lu.print_and_log(f"Saving outputs with no_data_val {no_data_val} in cluster for {bounds_str} in {tile_id}: {timestr()}", is_final, logger_worker)
 
-    # For every output file, saves from array to local raster, then to s3.
-    # Can't save directly to s3, unfortunately, so need to save locally first.
+    # Revised with additional parallelism by Claude conversation 'LULUCF 30-m outputs script'
+    if max_workers is not None:
+        # Combined parallel write + upload: each thread writes its GeoTIF then immediately uploads it.
+        # GDAL releases the GIL during LZW compression, so writes genuinely run in parallel.
+        parallel_tasks = []
+        for key, value in output_dict.items():
+            data_array = value[0]
+            data_type  = value[1]
+            full_s3_path = value[4]
+            file_name = f"{file_info}__{key}.tif" if is_final else f"{file_info}__{key}__{timestr()}.tif"
+            parallel_tasks.append((file_name, "gfw2-data", f"{full_s3_path}{file_name}",
+                                   data_array, data_type, transform, chunk_length_pixels, no_data_val))
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
+            list(executor.map(_write_and_upload_one, parallel_tasks))
+        return []
+
+    # Legacy path: sequential writes, return upload_tasks for caller to upload separately.
     for key, value in output_dict.items():
 
         data_array = value[0]
@@ -199,11 +235,6 @@ def save_and_upload_small_raster_set(bounds, chunk_length_pixels, tile_id,
             file_name = f"{file_info}__{key}.tif"
         else:
             file_name = f"{file_info}__{key}__{timestr()}.tif"
-
-        # # Only prints if not a final run
-        # # Disabled this because it prints sooooo many lines that it's annoying to scroll through
-        # if not is_final:
-        #     lu.print_and_log(f"Saving {key} for {bounds_str} in {tile_id} for {year_out}: {timestr()}", is_final, logger_worker)
 
         # Includes NoData value in output raster
         if no_data_val is not None:

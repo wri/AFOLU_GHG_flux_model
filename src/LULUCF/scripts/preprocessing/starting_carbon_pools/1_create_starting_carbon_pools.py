@@ -51,7 +51,6 @@ import fsspec
 import math
 import xarray as xr
 import resource
-from concurrent.futures import ThreadPoolExecutor
 
 from dask.distributed import print
 from numba import jit
@@ -588,19 +587,11 @@ def create_and_upload_starting_C_densities(bounds, mangrove_C_ratio_array, downl
             else:
                 float_outputs[key] = metadata
 
-        # Converts output numpy arrays to local rasters and puts them in a list of files to upload in parallel.
-        # Different NoData values for float vs. int
-        upload_tasks = uu.save_and_upload_small_raster_set(bounds, chunk_length_pixels, tile_id, bounds_str,
-                                                           float_outputs, is_large_run, logger_worker, np.nan)
-        upload_tasks += uu.save_and_upload_small_raster_set(bounds, chunk_length_pixels, tile_id, bounds_str,
-                                                            uint8_outputs, is_large_run, logger_worker, None)
-
-        # Only prints if not a final run
-        lu.print_and_log(f"Upload tasks created for {bounds_str} in {tile_id}. Uploading now: {uu.timestr()}", is_large_run, logger_worker)
-
-        # Executes uploads in parallel
-        with ThreadPoolExecutor(max_workers=5) as executor:
-            executor.map(lambda args: uu.upload_raster_to_s3(*args), upload_tasks)
+        # Different NoData values for float vs. int; each set is written and uploaded in parallel.
+        uu.save_and_upload_small_raster_set(bounds, chunk_length_pixels, tile_id, bounds_str,
+                                            float_outputs, is_large_run, logger_worker, np.nan, max_workers=15)
+        uu.save_and_upload_small_raster_set(bounds, chunk_length_pixels, tile_id, bounds_str,
+                                            uint8_outputs, is_large_run, logger_worker, None, max_workers=15)
 
         # Only prints if not a final run
         upload_end_time = time.time()

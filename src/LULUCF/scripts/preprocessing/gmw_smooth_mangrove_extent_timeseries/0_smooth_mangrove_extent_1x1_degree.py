@@ -31,7 +31,6 @@ from numba import jit
 import dask
 from dask.distributed import print
 import concurrent.futures
-from concurrent.futures import ThreadPoolExecutor
 
 # Project imports
 from src.utilities import constants_and_names as cn, log_utilities as lu, universal_utilities as uu, numba_utilities as nu, resize_cluster
@@ -377,17 +376,8 @@ def preprocess_and_upload_1x1_deg_smoothed_mangrove_data(bounds, download_dict_w
                 # Dictionary with metadata for each array
                 out_dict_all_dtypes[key] = [value, data_type, out_pattern, year_range, s3_path_without_bucket]
 
-            # Converts output numpy arrays to local rasters and puts them in a list of files to upload in parallel
-            upload_tasks = uu.save_and_upload_small_raster_set(bounds, chunk_length_pixels, tile_id, bounds_str, out_dict_all_dtypes, is_final, logger_worker, out_no_data_val)
+            uu.save_and_upload_small_raster_set(bounds, chunk_length_pixels, tile_id, bounds_str, out_dict_all_dtypes, is_final, logger_worker, out_no_data_val, max_workers=15)
 
-            # Only prints if not a final run
-            lu.print_and_log(f"Upload tasks created for {bounds_str} in {tile_id}. Uploading now: {uu.timestr()}", is_final, logger_worker)
-
-            # Executes uploads in parallel
-            with ThreadPoolExecutor(max_workers=5) as executor:
-                executor.map(lambda args: uu.upload_raster_to_s3(*args), upload_tasks)
-
-            # Only prints if not a final run
             lu.print_and_log(f"Uploads completed for {bounds_str} in {tile_id}: {uu.timestr()}", is_final, logger_worker)
 
         # Clears memory of unneeded arrays

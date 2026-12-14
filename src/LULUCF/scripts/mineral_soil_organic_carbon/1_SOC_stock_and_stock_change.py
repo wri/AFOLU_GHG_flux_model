@@ -55,7 +55,6 @@ import re
 import zarr
 from dask.distributed import print
 from dask import config
-from concurrent.futures import ThreadPoolExecutor
 
 # Project imports
 from src.utilities import constants_and_names as cn
@@ -344,15 +343,8 @@ def create_soil_C_density_and_change(bounds, is_large_run, stage, no_upload, cre
             # Dictionary with metadata for each array
             out_dict_combined[key] = [value, data_type, out_pattern, interval_year_range, s3_path_without_bucket]
 
-        # Converts output numpy arrays to local rasters and puts them in a list of files to upload in parallel
-        upload_tasks = uu.save_and_upload_small_raster_set(bounds, chunk_length_pixels, tile_id, bounds_str,
-                                                           out_dict_combined, is_large_run, logger_worker, out_no_data_val)
-
-        lu.print_and_log(f"Upload tasks created for {bounds_str} in {tile_id}. Uploading now: {uu.timestr()}", False,logger_worker)
-
-        # Execute uploads in parallel
-        with ThreadPoolExecutor(max_workers=5) as executor:
-            executor.map(lambda args: uu.upload_raster_to_s3(*args), upload_tasks)
+        uu.save_and_upload_small_raster_set(bounds, chunk_length_pixels, tile_id, bounds_str,
+                                            out_dict_combined, is_large_run, logger_worker, out_no_data_val, max_workers=15)
 
         upload_end_time = time.time()
         lu.print_and_log(f"Uploads completed for {bounds_str} in {tile_id} using {outputs_by_interval_dir_list[0]} in {round(upload_end_time - upload_start_time)} seconds: {uu.timestr()}", is_large_run, logger_worker)

@@ -59,8 +59,6 @@ Full run (150 workers based on discussion with Claude session 'LULUCF 30-m outpu
 python -m src.utilities.create_cluster -n 150 -t 1 -m 64 -cn LULUCF_summation
 python -m src.LULUCF.synthesis.scripts.1_LULUCF_flux_summation -cn LULUCF_summation -mt standard -mpd global -cshp s3://gfw2-data/climate/AFOLU_flux_model/fishnet_1x1deg/20250429/fishnet_GADM41_1x1deg__spatial_join_intersect__20250428__center_in.shp --veg_date 20260130 --veg_mpd global --soc_date 20260611 --soc_mpd global --create_zarr --log_note "LULUCF v1.0.0 fluxes: veg v1.0.5 + SOC v1.0.1 + org soil v1.0.1, 2016-2024."
 
-#TODO Parallelize outer loop for var in LULUCF_OUTPUTS_TO_ZARR: with max_workers=2 to speed 10x10 deg uploads (separate from change to create_10x10_deg_geotif_from_zarr, per Claude session 'LULUCF 30-m outputs script'
-
 #TODO I had to modify this code a bit to make it backward compatible with the v1.0.5 veg outputs (e.g., s3 paths). TODOs below.
 #TODO Include output for total carbon density (vegetation + soil) (need to use different SOC blocks for different vegetation years)
 #TODO Figure out why LULUCF chunk stats emissions and the emissions from the zonal stats-based LULUCF table don't match by 0.024 Gt CO2/yr, as described in https://app.asana.com/1/25496124013636/task/1215782176192854/comment/1215782176192873?focus=true
@@ -70,7 +68,6 @@ import argparse
 import gc
 import os
 import concurrent.futures
-from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 import time
 import ctypes
@@ -193,9 +190,9 @@ def calculate_LULUCF_fluxes(tile_id, is_large_run, stage, no_upload, create_zarr
 
     # Open source zarrs once per tile
     fs = fsspec.filesystem("s3", anon=False)
-    veg_zarr  = zarr.open_group(fs.get_mapper(veg_zarr_path),      mode="r", use_consolidated=False)
-    soc_zarr  = zarr.open_group(fs.get_mapper(soc_zarr_path),      mode="r", use_consolidated=False)
-    org_zarr  = zarr.open_group(fs.get_mapper(cn.organic_soil_zarr_path), mode="r", use_consolidated=False)
+    veg_zarr  = zarr.open_group(fs.get_mapper(veg_zarr_path),      mode="r", use_consolidated=True)
+    soc_zarr  = zarr.open_group(fs.get_mapper(soc_zarr_path),      mode="r", use_consolidated=True)
+    org_zarr  = zarr.open_group(fs.get_mapper(cn.organic_soil_zarr_path), mode="r", use_consolidated=True)
 
     min_x, min_y, max_x, max_y = uu.get_10x10_tile_bounds(tile_id)
     chunk_list_for_tile = uu.get_chunk_bounds_from_bounding_box([min_x, min_y, max_x, max_y], 1)
@@ -331,12 +328,11 @@ def calculate_LULUCF_fluxes(tile_id, is_large_run, stage, no_upload, create_zarr
             upload_dict[f"{LULUCF_NET_VAR}_avg_{cn.veg_year_range_str}"] = [lulucf_net_avg, 'float32', cn.flux_density_pixel_meaning,
                                                     'avg', outputs_1x1_avg_dirs[cn.net_flux_all_C_pools_all_gases_LULUCF_pattern][cn.full_bucket_prefix_length:]]
 
-            upload_tasks = uu.save_and_upload_small_raster_set(
+            uu.save_and_upload_small_raster_set(
                 bounds, chunk_len_pixels, subtile_id, bounds_str,
-                upload_dict, is_large_run, logger_worker, np.nan
+                upload_dict, is_large_run, logger_worker, np.nan,
+                max_workers=15
             )
-            with ThreadPoolExecutor(max_workers=5) as executor:
-                executor.map(lambda args: uu.upload_raster_to_s3(*args), upload_tasks)
 
         # --- Chunk stats ---
         pixel_area_uri   = f"{cn.pixel_area_dir}{cn.pixel_area_pattern}_{subtile_id}.tif"
@@ -381,7 +377,6 @@ def calculate_LULUCF_fluxes(tile_id, is_large_run, stage, no_upload, create_zarr
     # -----------------------------------------------------------------------
     lu.print_and_log(f"--- Creating 10x10 timeseries geotifs for {tile_id}: {uu.timestr()}", False, logger_worker)
 
-    #TODO Parallelize with max_workers=2 to speed 10x10 deg uploads (separate from change to create_10x10_deg_geotif_from_zarr, per Claude session 'LULUCF 30-m outputs script'
     for var in LULUCF_OUTPUTS_TO_ZARR:
         for year_idx in range(cn.veg_end_year_count):
             zu.create_10x10_deg_geotif_from_zarr(
@@ -501,7 +496,7 @@ def main(cluster_name, model_type,
 
     # Verify org soil zarr year coordinate
     fs = fsspec.filesystem("s3", anon=False)
-    org_zarr_check  = zarr.open_group(fs.get_mapper(cn.organic_soil_zarr_path), mode="r", use_consolidated=False)
+    org_zarr_check  = zarr.open_group(fs.get_mapper(cn.organic_soil_zarr_path), mode="r", use_consolidated=True)
     org_soil_years  = org_zarr_check["year"][:]
     main_logger.info(f"Org soil zarr year values: {org_soil_years.tolist()}")
     main_logger.info(f"  Block 1 (idx {ORG_SOIL_BLOCK1_ZARR_IDX}) = {org_soil_years[ORG_SOIL_BLOCK1_ZARR_IDX]}")
@@ -535,7 +530,7 @@ def main(cluster_name, model_type,
     # Step 2: Build source zarr paths
     # -----------------------------------------------------------------------
     #TODO Forcing this back to use the v1.0.5 zarr
-    # veg_zarr_path = zu.create_zarr_path(cn.veg_outputs_path_zarr, cn.chunk_dims, veg_date, main_logger,
+    #veg_zarr_path = zu.create_zarr_path(cn.veg_outputs_path_zarr, cn.chunk_dims, veg_date, main_logger,
     #                                     cn.veg_model_version_underscore, model_type, veg_model_path_description)
     veg_zarr_path = 's3://gfw2-data/climate/AFOLU_flux_model/LULUCF/outputs_vegetation/version_1_0_5__standard__global/mega_zarr/annual_intervals/4000_pixels/20260130/vegetation_zarr.zarr/'
 
