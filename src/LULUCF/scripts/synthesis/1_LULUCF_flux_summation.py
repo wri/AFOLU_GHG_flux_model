@@ -31,6 +31,10 @@ Outputs (all-gases, MgCO2e/ha/yr):
   LULUCF_gross_removals__all_C_pools__MgCO2               = veg gross removals + SOC gain
   LULUCF_net_flux__all_C_pools__all_gases__MgCO2e         = veg net + SOC net + org soil total
 
+CO2-only outputs (MgCO2/ha/yr, veg component only — no CO2-only SOC or org soil variants):
+  LULUCF_gross_emissions__all_C_pools__CO2_only__MgCO2    = veg gross emis (CO2-only)
+  LULUCF_net_flux__all_C_pools__CO2_only__MgCO2           = veg net flux (CO2-only)
+
 Zarrs:
   • Timeseries zarr: 9 annual years, chunks (9, 4000, 4000)
   • Annual average zarr: 1 year labelled 'avg', chunks (1, 4000, 4000)
@@ -46,20 +50,22 @@ Because processing is in 10x10 deg tiles, which can take 2-3 hours to run apiece
 progressively shuts down workers as they are no longer needed. That way, only a few workers more than are needed
 are actually still running, rather than all workers running the whole time but not doing anything once they finish.
 
+Needs -i (idle_timeout) for cluster creation because phase 2 tasks take so long that the cluster shuts down with the default 15 minutes because the cluster thinks it's idle
+
 Run from /mnt/c/GIS/git/AFOLU_GHG_flux_model
 
 Local test:
 python -m src.LULUCF.synthesis.scripts.1_LULUCF_flux_summation --run_local --no_upload -bb 110 -10 120 0 -mt standard -mpd test_box --veg_date 20260130 --veg_mpd global --soc_date 20260611 --soc_mpd global  -create_zarr
 
 Coiled small test:
-python -m src.utilities.create_cluster -n 1 -t 1 -m 64 -cn LULUCF_summation
+python -m src.utilities.create_cluster -n 1 -t 1 -m 64 -i 360 --on_demand -cn LULUCF_summation
 python -m src.LULUCF.synthesis.scripts.1_LULUCF_flux_summation -cn LULUCF_summation --no_upload -bb 110 -10 120 0 -mt standard -mpd test_tile_00N_110E --veg_date 20260130 --veg_mpd global --soc_date 20260611 --soc_mpd global --create_zarr
 
 Full run (150 workers based on discussion with Claude session 'LULUCF 30-m outputs script' about how different numbers of workers will affect runtime):
-python -m src.utilities.create_cluster -n 150 -t 1 -m 64 -cn LULUCF_summation
+python -m src.utilities.create_cluster -n 150 -t 1 -m 64 -i 360 --on_demand -cn LULUCF_summation
 python -m src.LULUCF.synthesis.scripts.1_LULUCF_flux_summation -cn LULUCF_summation -mt standard -mpd global -cshp s3://gfw2-data/climate/AFOLU_flux_model/fishnet_1x1deg/20250429/fishnet_GADM41_1x1deg__spatial_join_intersect__20250428__center_in.shp --veg_date 20260130 --veg_mpd global --soc_date 20260611 --soc_mpd global --create_zarr --log_note "LULUCF v1.0.0 fluxes: veg v1.0.5 + SOC v1.0.1 + org soil v1.0.1, 2016-2024."
 
-#TODO I had to modify this code a bit to make it backward compatible with the v1.0.5 veg outputs (e.g., s3 paths). TODOs below.
+#TODO I had to modify this code a bit to make it backward compatible with the v1.0.5 veg outputs (e.g., s3 paths). TODOs in code.
 #TODO Include output for total carbon density (vegetation + soil) (need to use different SOC blocks for different vegetation years)
 #TODO Figure out why LULUCF chunk stats emissions and the emissions from the zonal stats-based LULUCF table don't match by 0.024 Gt CO2/yr, as described in https://app.asana.com/1/25496124013636/task/1215782176192854/comment/1215782176192873?focus=true
 """
@@ -112,6 +118,8 @@ ORG_SOIL_BLOCK2_ZARR_IDX = 4   # 2021-2024 block
 VEG_EMIS_VAR     = f"gross_emissions__all_C_pools__all_gases__MgCO2e_ha_yr"
 VEG_REMOVALS_VAR = f"gross_removals__all_C_pools__MgCO2_ha_yr"
 VEG_NET_VAR      = f"net_flux__all_C_pools__all_gases__MgCO2e_ha_yr"
+VEG_CO2_EMIS_VAR = f"gross_emissions__all_C_pools__CO2_only__MgCO2_ha_yr"
+VEG_CO2_NET_VAR  = f"net_flux__all_C_pools__CO2_only__MgCO2_ha_yr"
 
 SOC_LOSS_VAR     = f"{cn.SOC_loss_min_soil_extent_pattern}{cn.flux_density_pixel_meaning}"
 SOC_GAIN_VAR     = f"{cn.SOC_gain_min_soil_extent_pattern}{cn.flux_density_pixel_meaning}"
@@ -124,12 +132,16 @@ LULUCF_OUTPUTS_TO_ZARR = [
     cn.gross_emis_all_C_pools_all_gases_LULUCF_pattern,
     cn.gross_removals_all_C_pools_LULUCF_pattern,
     cn.net_flux_all_C_pools_all_gases_LULUCF_pattern,
+    cn.gross_emis_all_C_pools_CO2_only_LULUCF_pattern,
+    cn.net_flux_all_C_pools_CO2_only_LULUCF_pattern,
 ]
 
 # LULUCF output variable names with unit suffix (as stored in zarrs)
 LULUCF_EMIS_VAR     = f"{cn.gross_emis_all_C_pools_all_gases_LULUCF_pattern}{cn.flux_density_pixel_meaning}"
 LULUCF_REMOVALS_VAR = f"{cn.gross_removals_all_C_pools_LULUCF_pattern}{cn.flux_density_pixel_meaning}"
 LULUCF_NET_VAR      = f"{cn.net_flux_all_C_pools_all_gases_LULUCF_pattern}{cn.flux_density_pixel_meaning}"
+LULUCF_CO2_EMIS_VAR = f"{cn.gross_emis_all_C_pools_CO2_only_LULUCF_pattern}{cn.flux_density_pixel_meaning}"
+LULUCF_CO2_NET_VAR  = f"{cn.net_flux_all_C_pools_CO2_only_LULUCF_pattern}{cn.flux_density_pixel_meaning}"
 
 
 # ---------------------------------------------------------------------------
@@ -180,7 +192,7 @@ def calculate_LULUCF_fluxes(tile_id, is_large_run, stage, no_upload, create_zarr
     Processes one 10x10 deg tile end-to-end:
       Phase 1: Process each of the (up to) 100 1x1 sub-chunks; write 1x1 per-ha timeseries and average geotifs and populate respective zarrs.
       Phase 2: Create 10x10 timeseries geotifs (per-ha, per-pixel, 0.04 deg) from LULUCF zarr.
-      Phase 3: Create 10x10 annual-average geotifs from in-memory tile accumulators.
+      Phase 3: Create 10x10 annual-average geotifs from the LULUCF avg zarr.
     """
     process = psutil.Process(os.getpid())
     logger_worker = lu.setup_logging_worker()
@@ -208,6 +220,8 @@ def calculate_LULUCF_fluxes(tile_id, is_large_run, stage, no_upload, create_zarr
     avg_emis_tile     = np.full((tile_pixels, tile_pixels), np.nan, dtype=np.float32)
     avg_removals_tile = np.full((tile_pixels, tile_pixels), np.nan, dtype=np.float32)
     avg_net_tile      = np.full((tile_pixels, tile_pixels), np.nan, dtype=np.float32)
+    avg_co2_emis_tile = np.full((tile_pixels, tile_pixels), np.nan, dtype=np.float32)
+    avg_co2_net_tile  = np.full((tile_pixels, tile_pixels), np.nan, dtype=np.float32)
 
     chunk_stats_combined = []
 
@@ -217,8 +231,10 @@ def calculate_LULUCF_fluxes(tile_id, is_large_run, stage, no_upload, create_zarr
 
     lu.print_and_log(f"--- Creating 1x1 outputs for {tile_id}: {uu.timestr()}", False, logger_worker)
 
-    for chunk_idx, bounds in enumerate(chunk_list_for_tile):
-    # for chunk_idx, bounds in enumerate(chunk_list_for_tile[92:97]): # for testing
+    # Parallelizes the chunk processing
+    # Per Claude session 'LULUCF 30-m outputs script'
+    def _process_one_chunk(chunk_idx, bounds):
+        chunk_stats = []
 
         lu.print_and_log(f"Processing chunk {chunk_idx+1} ({bounds}) of {len(chunk_list_for_tile)} in {tile_id}", is_large_run, logger_worker)
 
@@ -240,6 +256,8 @@ def calculate_LULUCF_fluxes(tile_id, is_large_run, stage, no_upload, create_zarr
         veg_emis_all     = veg_zarr[VEG_EMIS_VAR    ][0:cn.veg_end_year_count, lat0:lat1, lon0:lon1].astype(np.float32)
         veg_removals_all = veg_zarr[VEG_REMOVALS_VAR][0:cn.veg_end_year_count, lat0:lat1, lon0:lon1].astype(np.float32)
         veg_net_all      = veg_zarr[VEG_NET_VAR      ][0:cn.veg_end_year_count, lat0:lat1, lon0:lon1].astype(np.float32)
+        veg_co2_emis_all = veg_zarr[VEG_CO2_EMIS_VAR][0:cn.veg_end_year_count, lat0:lat1, lon0:lon1].astype(np.float32)
+        veg_co2_net_all  = veg_zarr[VEG_CO2_NET_VAR ][0:cn.veg_end_year_count, lat0:lat1, lon0:lon1].astype(np.float32)
 
         # --- Read SOC blocks (direct zarr index: 3 (used for all years for now)) ---
         soc_loss_b1 = soc_zarr[SOC_LOSS_VAR][SOC_BLOCK1_ZARR_IDX, lat0:lat1, lon0:lon1].astype(np.float32)
@@ -282,11 +300,15 @@ def calculate_LULUCF_fluxes(tile_id, is_large_run, stage, no_upload, create_zarr
         lulucf_emis_avg = period_mean(lulucf_emis)
         lulucf_removals_avg = period_mean(lulucf_removals)
         lulucf_net_avg = period_mean(lulucf_net)
+        lulucf_co2_emis_avg = period_mean(veg_co2_emis_all)
+        lulucf_co2_net_avg  = period_mean(veg_co2_net_all)
 
         # Place sub-chunk averages into 10x10 tile accumulators
         avg_emis_tile    [tile_row0:tile_row1, tile_col0:tile_col1] = lulucf_emis_avg
         avg_removals_tile[tile_row0:tile_row1, tile_col0:tile_col1] = lulucf_removals_avg
         avg_net_tile     [tile_row0:tile_row1, tile_col0:tile_col1] = lulucf_net_avg
+        avg_co2_emis_tile[tile_row0:tile_row1, tile_col0:tile_col1] = lulucf_co2_emis_avg
+        avg_co2_net_tile [tile_row0:tile_row1, tile_col0:tile_col1] = lulucf_co2_net_avg
 
         # --- Populate timeseries zarr ---
         zarr_out_dict = {}
@@ -294,6 +316,8 @@ def calculate_LULUCF_fluxes(tile_id, is_large_run, stage, no_upload, create_zarr
             zarr_out_dict[f"{LULUCF_EMIS_VAR}_{year}"]     = lulucf_emis[i]
             zarr_out_dict[f"{LULUCF_REMOVALS_VAR}_{year}"] = lulucf_removals[i]
             zarr_out_dict[f"{LULUCF_NET_VAR}_{year}"]      = lulucf_net[i]
+            zarr_out_dict[f"{LULUCF_CO2_EMIS_VAR}_{year}"] = veg_co2_emis_all[i]
+            zarr_out_dict[f"{LULUCF_CO2_NET_VAR}_{year}"]  = veg_co2_net_all[i]
 
         lu.print_and_log(f"Writing select outputs to global timeseries zarr for {bounds_str} in {tile_id}: {uu.timestr()}", is_large_run, logger_worker)
         zu.populate_zarr(bounds, bounds_str, create_zarr, cn.veg_outputs_years, False, logger_worker,
@@ -304,6 +328,8 @@ def calculate_LULUCF_fluxes(tile_id, is_large_run, stage, no_upload, create_zarr
             f"{LULUCF_EMIS_VAR}_avg":     lulucf_emis_avg,
             f"{LULUCF_REMOVALS_VAR}_avg": lulucf_removals_avg,
             f"{LULUCF_NET_VAR}_avg":      lulucf_net_avg,
+            f"{LULUCF_CO2_EMIS_VAR}_avg": lulucf_co2_emis_avg,
+            f"{LULUCF_CO2_NET_VAR}_avg":  lulucf_co2_net_avg,
         }
         lu.print_and_log(f"Writing select outputs to global average zarr for {bounds_str} in {tile_id}: {uu.timestr()}", is_large_run, logger_worker)
         zu.populate_zarr(bounds, bounds_str, create_zarr, ['avg'], False, logger_worker,
@@ -314,19 +340,27 @@ def calculate_LULUCF_fluxes(tile_id, is_large_run, stage, no_upload, create_zarr
             lu.print_and_log(f"Saving 1x1 deg outputs in cluster for {bounds_str} in {tile_id}: {uu.timestr()}", is_large_run, logger_worker)
             upload_dict = {}
             for i, year in enumerate(cn.veg_outputs_years):
-                emis_dir = outputs_1x1_dir_by_year[(cn.gross_emis_all_C_pools_all_gases_LULUCF_pattern, year)]
-                rem_dir  = outputs_1x1_dir_by_year[(cn.gross_removals_all_C_pools_LULUCF_pattern,       year)]
-                net_dir  = outputs_1x1_dir_by_year[(cn.net_flux_all_C_pools_all_gases_LULUCF_pattern,   year)]
-                upload_dict[f"{LULUCF_EMIS_VAR}_{year}"]     = [lulucf_emis[i],     'float32', cn.flux_density_pixel_meaning, year, emis_dir[cn.full_bucket_prefix_length:]]
-                upload_dict[f"{LULUCF_REMOVALS_VAR}_{year}"] = [lulucf_removals[i], 'float32', cn.flux_density_pixel_meaning, year, rem_dir[cn.full_bucket_prefix_length:]]
-                upload_dict[f"{LULUCF_NET_VAR}_{year}"]      = [lulucf_net[i],      'float32', cn.flux_density_pixel_meaning, year, net_dir[cn.full_bucket_prefix_length:]]
+                emis_dir     = outputs_1x1_dir_by_year[(cn.gross_emis_all_C_pools_all_gases_LULUCF_pattern, year)]
+                rem_dir      = outputs_1x1_dir_by_year[(cn.gross_removals_all_C_pools_LULUCF_pattern,       year)]
+                net_dir      = outputs_1x1_dir_by_year[(cn.net_flux_all_C_pools_all_gases_LULUCF_pattern,   year)]
+                co2_emis_dir = outputs_1x1_dir_by_year[(cn.gross_emis_all_C_pools_CO2_only_LULUCF_pattern,  year)]
+                co2_net_dir  = outputs_1x1_dir_by_year[(cn.net_flux_all_C_pools_CO2_only_LULUCF_pattern,    year)]
+                upload_dict[f"{LULUCF_EMIS_VAR}_{year}"]     = [lulucf_emis[i],         'float32', cn.flux_density_pixel_meaning, year, emis_dir[cn.full_bucket_prefix_length:]]
+                upload_dict[f"{LULUCF_REMOVALS_VAR}_{year}"] = [lulucf_removals[i],     'float32', cn.flux_density_pixel_meaning, year, rem_dir[cn.full_bucket_prefix_length:]]
+                upload_dict[f"{LULUCF_NET_VAR}_{year}"]      = [lulucf_net[i],          'float32', cn.flux_density_pixel_meaning, year, net_dir[cn.full_bucket_prefix_length:]]
+                upload_dict[f"{LULUCF_CO2_EMIS_VAR}_{year}"] = [veg_co2_emis_all[i],   'float32', cn.flux_density_pixel_meaning, year, co2_emis_dir[cn.full_bucket_prefix_length:]]
+                upload_dict[f"{LULUCF_CO2_NET_VAR}_{year}"]  = [veg_co2_net_all[i],    'float32', cn.flux_density_pixel_meaning, year, co2_net_dir[cn.full_bucket_prefix_length:]]
 
-            upload_dict[f"{LULUCF_EMIS_VAR}_avg_{cn.veg_year_range_str}"]  = [lulucf_emis_avg, 'float32', cn.flux_density_pixel_meaning,
+            upload_dict[f"{LULUCF_EMIS_VAR}_avg_{cn.veg_year_range_str}"]     = [lulucf_emis_avg,     'float32', cn.flux_density_pixel_meaning,
                                                       'avg', outputs_1x1_avg_dirs[cn.gross_emis_all_C_pools_all_gases_LULUCF_pattern][cn.full_bucket_prefix_length:]]
             upload_dict[f"{LULUCF_REMOVALS_VAR}_avg_{cn.veg_year_range_str}"] = [lulucf_removals_avg, 'float32', cn.flux_density_pixel_meaning,
                                                          'avg', outputs_1x1_avg_dirs[cn.gross_removals_all_C_pools_LULUCF_pattern][cn.full_bucket_prefix_length:]]
-            upload_dict[f"{LULUCF_NET_VAR}_avg_{cn.veg_year_range_str}"] = [lulucf_net_avg, 'float32', cn.flux_density_pixel_meaning,
+            upload_dict[f"{LULUCF_NET_VAR}_avg_{cn.veg_year_range_str}"]      = [lulucf_net_avg,      'float32', cn.flux_density_pixel_meaning,
                                                     'avg', outputs_1x1_avg_dirs[cn.net_flux_all_C_pools_all_gases_LULUCF_pattern][cn.full_bucket_prefix_length:]]
+            upload_dict[f"{LULUCF_CO2_EMIS_VAR}_avg_{cn.veg_year_range_str}"] = [lulucf_co2_emis_avg, 'float32', cn.flux_density_pixel_meaning,
+                                                      'avg', outputs_1x1_avg_dirs[cn.gross_emis_all_C_pools_CO2_only_LULUCF_pattern][cn.full_bucket_prefix_length:]]
+            upload_dict[f"{LULUCF_CO2_NET_VAR}_avg_{cn.veg_year_range_str}"]  = [lulucf_co2_net_avg,  'float32', cn.flux_density_pixel_meaning,
+                                                    'avg', outputs_1x1_avg_dirs[cn.net_flux_all_C_pools_CO2_only_LULUCF_pattern][cn.full_bucket_prefix_length:]]
 
             uu.save_and_upload_small_raster_set(
                 bounds, chunk_len_pixels, subtile_id, bounds_str,
@@ -343,32 +377,56 @@ def calculate_LULUCF_fluxes(tile_id, is_large_run, stage, no_upload, create_zarr
                 (f"{LULUCF_EMIS_VAR}_{year}",     lulucf_emis[i]),
                 (f"{LULUCF_REMOVALS_VAR}_{year}", lulucf_removals[i]),
                 (f"{LULUCF_NET_VAR}_{year}",      lulucf_net[i]),
+                (f"{LULUCF_CO2_EMIS_VAR}_{year}", veg_co2_emis_all[i]),
+                (f"{LULUCF_CO2_NET_VAR}_{year}",  veg_co2_net_all[i]),
             ]:
                 per_pixel = arr * pixel_area_chunk * cn.m2_to_ha
-                chunk_stats_combined.append(uu.calculate_stats(arr, key, bounds_str, subtile_id, 'output_layer', per_pixel))
+                chunk_stats.append(uu.calculate_stats(arr, key, bounds_str, subtile_id, 'output_layer', per_pixel))
 
         for key, arr in [
-            (f"{LULUCF_EMIS_VAR}_avg_{cn.veg_year_range_str}", lulucf_emis_avg),
+            (f"{LULUCF_EMIS_VAR}_avg_{cn.veg_year_range_str}",     lulucf_emis_avg),
             (f"{LULUCF_REMOVALS_VAR}_avg_{cn.veg_year_range_str}", lulucf_removals_avg),
-            (f"{LULUCF_NET_VAR}_avg_{cn.veg_year_range_str}", lulucf_net_avg),
+            (f"{LULUCF_NET_VAR}_avg_{cn.veg_year_range_str}",      lulucf_net_avg),
+            (f"{LULUCF_CO2_EMIS_VAR}_avg_{cn.veg_year_range_str}", lulucf_co2_emis_avg),
+            (f"{LULUCF_CO2_NET_VAR}_avg_{cn.veg_year_range_str}",  lulucf_co2_net_avg),
         ]:
             per_pixel = arr * pixel_area_chunk * cn.m2_to_ha
-            chunk_stats_combined.append(uu.calculate_stats(arr, key, bounds_str, subtile_id, 'output_layer', per_pixel))
+            chunk_stats.append(uu.calculate_stats(arr, key, bounds_str, subtile_id, 'output_layer', per_pixel))
 
         lu.print_and_log(f"  {bounds_str}: {process.memory_info().rss / 1024 ** 2:.1f} MB RAM", False, logger_worker)
 
         del lulucf_emis, lulucf_removals, lulucf_net
         del lulucf_emis_avg, lulucf_removals_avg, lulucf_net_avg
+        del veg_co2_emis_all, veg_co2_net_all, lulucf_co2_emis_avg, lulucf_co2_net_avg
         del pixel_area_chunk
         gc.collect()
         try:
-            ctypes.CDLL("libc.so.6").malloc_trim(0)  # returns free glibc pages to OS
+            ctypes.CDLL("libc.so.6").malloc_trim(0)
         except Exception:
             pass
-        lu.print_and_log(f"Memory before Phase 2: {psutil.Process().memory_info().rss / 1e6:.1f} MB", is_large_run, logger_worker)
+        lu.print_and_log(f"  Chunk {chunk_idx+1} memory: {psutil.Process().memory_info().rss / 1e6:.1f} MB RSS", is_large_run, logger_worker)
+        return chunk_stats
+
+    # Runs two chunks concurrently because the larger (128GB) workers I'm using have space for that
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
+        results = executor.map(_process_one_chunk,
+                               range(len(chunk_list_for_tile)),
+                               chunk_list_for_tile)
+        for chunk_stats in results:
+            chunk_stats_combined.extend(chunk_stats)
 
     tile_end_1x1 = time.time()
     lu.print_and_log(f"Completed 1x1 processing in {tile_id} in {round(tile_end_1x1 - tile_start)} seconds: {uu.timestr()}", is_large_run, logger_worker)
+
+    # Free Phase 1 accumulators (~32 GB) before Phase 2 starts, making room for 2 concurrent zarr reads.
+    # From Claude session 'LULUCF 30-m outputs scripts'
+    del avg_emis_tile, avg_removals_tile, avg_net_tile, avg_co2_emis_tile, avg_co2_net_tile
+    gc.collect()
+    try:
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except Exception:
+        pass
+    lu.print_and_log(f"Memory after freeing Phase 1 accumulators: {psutil.Process().memory_info().rss / 1e6:.1f} MB", is_large_run, logger_worker)
 
     # -----------------------------------------------------------------------
     # Phase 2: 10x10 deg timeseries geotifs from the LULUCF zarr
@@ -377,7 +435,7 @@ def calculate_LULUCF_fluxes(tile_id, is_large_run, stage, no_upload, create_zarr
     # -----------------------------------------------------------------------
     lu.print_and_log(f"--- Creating 10x10 timeseries geotifs for {tile_id}: {uu.timestr()}", False, logger_worker)
 
-    for var in LULUCF_OUTPUTS_TO_ZARR:
+    def _phase2_var(var):
         for year_idx in range(cn.veg_end_year_count):
             zu.create_10x10_deg_geotif_from_zarr(
                 var, year_idx, tile_id, lulucf_zarr_path, output_base_10x10,
@@ -385,13 +443,40 @@ def calculate_LULUCF_fluxes(tile_id, is_large_run, stage, no_upload, create_zarr
                 no_upload, False, np.nan
             )
 
+    # Parallelized with Claude session 'LULUCF 30-m outputs scripts'.
+    # Requires memory to be released from Phase 1 for there to be enough memory for this to work.
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
+        list(executor.map(_phase2_var, LULUCF_OUTPUTS_TO_ZARR))
+
+    # Clean up before phase 3
+    # Per Claude session 'LULUCF 30-m outputs script'
+    gc.collect()
+    try:
+        ctypes.cdll.LoadLibrary("libc.so.6").malloc_trim(0)
+    except Exception:
+        pass
+
     # -----------------------------------------------------------------------
-    # Phase 3: 10x10 deg annual average geotifs from in-memory tile accumulators
-    # Produces per-ha, per-pixel, and 0.04 deg outputs directly without re-reading zarr.
+    # Phase 3: 10x10 deg annual average geotifs from the LULUCF avg zarr
+    # Reads from the avg zarr (written during Phase 1) rather than from in-memory
+    # accumulators, so the accumulators could be freed before Phase 2.
+    # Revised with Claude session 'LULUCF 30-m outputs scripts'
     # -----------------------------------------------------------------------
     lu.print_and_log(f"--- Creating 10x10 annual average geotifs for {tile_id}: {uu.timestr()}", False, logger_worker)
 
     if not no_upload:
+
+        # Open the avg zarr and find this tile's y/x slice.
+        avg_zarr_read = zarr.open_group(fs.get_mapper(lulucf_avg_zarr_path), mode="r", use_consolidated=True)
+        lat_arr_avg = avg_zarr_read["y"][:]
+        lon_arr_avg = avg_zarr_read["x"][:]
+        y0_avg = np.searchsorted(lat_arr_avg[::-1], max_y, side='right')
+        y1_avg = np.searchsorted(lat_arr_avg[::-1], min_y, side='left')
+        x0_avg = np.searchsorted(lon_arr_avg, min_x, side='left')
+        x1_avg = np.searchsorted(lon_arr_avg, max_x, side='right')
+        y0_avg, y1_avg = len(lat_arr_avg) - y1_avg, len(lat_arr_avg) - y0_avg
+        if y0_avg > y1_avg:
+            y0_avg, y1_avg = y1_avg, y0_avg
 
         pixel_area_zarr_store = uu.get_pixel_area_store()
         lat_arr_pa = pixel_area_zarr_store["y"][:]
@@ -411,14 +496,16 @@ def calculate_LULUCF_fluxes(tile_id, is_large_run, stage, no_upload, create_zarr
         LULUCF_run = cn.LULUCF_full_version_underscore.replace("MODEL_TYPE", model_type)
         LULUCF_run = LULUCF_run.replace("MODEL_PATH_DESCRIPTION", model_path_description)
 
-        for pattern, avg_arr in [
-            (cn.gross_emis_all_C_pools_all_gases_LULUCF_pattern, avg_emis_tile),
-            (cn.gross_removals_all_C_pools_LULUCF_pattern,       avg_removals_tile),
-            (cn.net_flux_all_C_pools_all_gases_LULUCF_pattern,   avg_net_tile),
-        ]:
+        _phase3_base = (
+            cn.LULUCF_outputs_path
+            .replace(cn.model_version_type_description_placeholder, LULUCF_run)
+        )
+
+        def _phase3_var(pattern_zarr_var):
+            pattern, zarr_var = pattern_zarr_var
+            avg_arr = avg_zarr_read[zarr_var][0, y0_avg:y1_avg, x0_avg:x1_avg]
             data_per_pixel = avg_arr * pixel_area_tile * cn.m2_to_ha
 
-            # 0.04 deg aggregation (sum of per-pixel values within each coarse cell)
             ny, nx = data_per_pixel.shape
             ny_trim = ny - (ny % cn.global_aggregation_factor)
             nx_trim = nx - (nx % cn.global_aggregation_factor)
@@ -428,27 +515,35 @@ def calculate_LULUCF_fluxes(tile_id, is_large_run, stage, no_upload, create_zarr
                 nx_trim // cn.global_aggregation_factor, cn.global_aggregation_factor
             )
             coarse_agg = np.nansum(reshaped, axis=(1, 3)).astype(np.float32)
-            # Cells with no valid fine pixels → NaN
             coarse_agg[np.sum(~np.isnan(reshaped), axis=(1, 3)) == 0] = np.nan
 
-            var_with_unit = f"{pattern}{cn.flux_density_pixel_meaning}"
-            base = (
-                cn.LULUCF_outputs_path
-                .replace(cn.model_version_type_description_placeholder, LULUCF_run)
-            )
-            run_date_str = outputs_1x1_avg_dirs[pattern].rstrip('/').split('/')[-1]
+            var_with_unit  = f"{pattern}{cn.flux_density_pixel_meaning}"
+            run_date_str   = outputs_1x1_avg_dirs[pattern].rstrip('/').split('/')[-1]
+            s3_ha  = f"{_phase3_base}{pattern}/annual_intervals/avg_{cn.veg_year_range_str}/{cn.flux_density_pixel_meaning}/{cn.full_raster_dims}_pixels/{run_date_str}/{tile_id}__{var_with_unit}_avg_{cn.veg_year_range_str}.tif"
+            s3_px  = f"{_phase3_base}{pattern}/annual_intervals/avg_{cn.veg_year_range_str}/{cn.flux_per_pixel_pixel_meaning}/{cn.full_raster_dims}_pixels/{run_date_str}/{tile_id}__{var_with_unit.replace(cn.flux_density_pixel_meaning, cn.flux_per_pixel_pixel_meaning)}_avg_{cn.veg_year_range_str}.tif"
+            s3_crs = f"{_phase3_base}{pattern}/annual_intervals/avg_{cn.veg_year_range_str}/{cn.flux_aggreg_pixel_meaning}/{cn.global_aggregation_factor}_pixels/{run_date_str}/{tile_id}__{var_with_unit.replace(cn.flux_density_pixel_meaning, cn.flux_aggreg_pixel_meaning)}_avg_{cn.veg_year_range_str}.tif"
 
-            s3_ha  = f"{base}{pattern}/annual_intervals/avg_{cn.veg_year_range_str}/{cn.flux_density_pixel_meaning}/{cn.full_raster_dims}_pixels/{run_date_str}/{tile_id}__{var_with_unit}_avg_{cn.veg_year_range_str}.tif"
-            s3_px  = f"{base}{pattern}/annual_intervals/avg_{cn.veg_year_range_str}/{cn.flux_per_pixel_pixel_meaning}/{cn.full_raster_dims}_pixels/{run_date_str}/{tile_id}__{var_with_unit.replace(cn.flux_density_pixel_meaning, cn.flux_per_pixel_pixel_meaning)}_avg_{cn.veg_year_range_str}.tif"
-            s3_crs = f"{base}{pattern}/annual_intervals/avg_{cn.veg_year_range_str}/{cn.flux_aggreg_pixel_meaning}/{cn.global_aggregation_factor}_pixels/{run_date_str}/{tile_id}__{var_with_unit.replace(cn.flux_density_pixel_meaning, cn.flux_aggreg_pixel_meaning)}_avg_{cn.veg_year_range_str}.tif"
+            with concurrent.futures.ThreadPoolExecutor(max_workers=3) as inner_ex:
+                inner_ex.submit(uu.write_single_geotiff_to_s3, pattern, 'avg', tile_id, avg_arr,        np.nan, tile_transform,   s3_ha,  logger_worker)
+                inner_ex.submit(uu.write_single_geotiff_to_s3, pattern, 'avg', tile_id, data_per_pixel, np.nan, tile_transform,   s3_px,  logger_worker)
+                inner_ex.submit(uu.write_single_geotiff_to_s3, pattern, 'avg', tile_id, coarse_agg,     np.nan, coarse_transform, s3_crs, logger_worker)
 
-            uu.write_single_geotiff_to_s3(pattern, 'avg', tile_id, avg_arr,        np.nan, tile_transform,   s3_ha,  logger_worker)
-            uu.write_single_geotiff_to_s3(pattern, 'avg', tile_id, data_per_pixel, np.nan, tile_transform,   s3_px,  logger_worker)
-            uu.write_single_geotiff_to_s3(pattern, 'avg', tile_id, coarse_agg,     np.nan, coarse_transform, s3_crs, logger_worker)
+            del avg_arr, data_per_pixel, data_fine_trim, reshaped, coarse_agg
 
-            del data_per_pixel, data_fine_trim, reshaped, coarse_agg
+        # Parallelized with Claude session 'LULUCF 30-m outputs scripts'.
+        # 5 vars run concurrently (~6.4 GB zarr read each = ~32 GB peak), inner 3 file writes
+        # per var also run in parallel. Memory safe: 5 × 6.4 + 2.7 base ≈ 35 GB peak.
+        phase3_vars = [
+            (cn.gross_emis_all_C_pools_all_gases_LULUCF_pattern, LULUCF_EMIS_VAR),
+            (cn.gross_removals_all_C_pools_LULUCF_pattern,       LULUCF_REMOVALS_VAR),
+            (cn.net_flux_all_C_pools_all_gases_LULUCF_pattern,   LULUCF_NET_VAR),
+            (cn.gross_emis_all_C_pools_CO2_only_LULUCF_pattern,  LULUCF_CO2_EMIS_VAR),
+            (cn.net_flux_all_C_pools_CO2_only_LULUCF_pattern,    LULUCF_CO2_NET_VAR),
+        ]
+        with concurrent.futures.ThreadPoolExecutor(max_workers=5) as executor:
+            list(executor.map(_phase3_var, phase3_vars))
 
-        del pixel_area_tile, avg_emis_tile, avg_removals_tile, avg_net_tile
+        del pixel_area_tile
 
     tile_end = time.time()
     lu.print_and_log( f"Completed 10x10 processing for {tile_id} in {round(tile_end - tile_end_1x1)} seconds: {uu.timestr()}", is_large_run, logger_worker)

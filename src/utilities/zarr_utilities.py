@@ -376,6 +376,13 @@ def populate_zarr(bounds, bounds_str, create_zarr, interval_end_years, is_large_
             if var in z
         }
 
+        # Raises error if the variable isn't found in the zarr.
+        # Otherwise this keeps running even if the variable isn't int he zarr.
+        # From Claude session 'LULUCF 30-m outputs script'
+        missing = set(outputs_to_zarr_with_pattern) - set(zarr_arrays)
+        if missing:
+            raise KeyError(f"Variables not found in zarr {mega_zarr_path}: {missing}")
+
         n_years = len(interval_end_years)
 
         # Writes each variable as a full time block
