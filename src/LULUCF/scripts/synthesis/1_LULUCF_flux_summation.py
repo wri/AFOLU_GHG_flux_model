@@ -46,11 +46,20 @@ Geotif outputs (timeseries and annual avg):
 Processing unit: 10x10 deg tiles (each worker processes 100 constituent 1x1 sub-chunks,
 then assembles 10x10 geotifs in the same pass).
 
+Each worker gets assigned 1 task by Dask at a time (one 10x10 deg area with all tiles involved).
+However, different phases of this script parallelize the work with different numbers of Python threads,
+which are totally separate from the Dask tasks determined by the -t cluste creation argument.
+The number of threads used concurrently during each processing step depends on the memory intensiveness of each step.
+For example, different numbers of threads are used for Phase 1 chunk loop, Phase 1 1x1 deg geotif uploads,
+Phase 2 10x10 deg zarr reads, and Phase 3 10x10 deg average tile creation.
+
 Because processing is in 10x10 deg tiles, which can take 2-3 hours to run apiece, this script
 progressively shuts down workers as they are no longer needed. That way, only a few workers more than are needed
 are actually still running, rather than all workers running the whole time but not doing anything once they finish.
 
-Needs -i (idle_timeout) for cluster creation because phase 2 tasks take so long that the cluster shuts down with the default 15 minutes because the cluster thinks it's idle
+Needs -i (idle_timeout) 360 for cluster creation because phase 2 tasks take so long that the cluster shuts down with the default 15 minutes because the cluster thinks it's idle
+Needs --on_demand because each task runs for so long and it's a huge waste of time and money if a spot worker is reclaimed.
+Needs 128 GB workers because the 10x10 deg tile set creation is so memory intensive.
 
 Run from /mnt/c/GIS/git/AFOLU_GHG_flux_model
 
@@ -58,11 +67,11 @@ Local test:
 python -m src.LULUCF.synthesis.scripts.1_LULUCF_flux_summation --run_local --no_upload -bb 110 -10 120 0 -mt standard -mpd test_box --veg_date 20260130 --veg_mpd global --soc_date 20260611 --soc_mpd global  -create_zarr
 
 Coiled small test:
-python -m src.utilities.create_cluster -n 1 -t 1 -m 64 -i 360 --on_demand -cn LULUCF_summation
+python -m src.utilities.create_cluster -n 1 -t 1 -m 128 -i 360 --on_demand -cn LULUCF_summation
 python -m src.LULUCF.synthesis.scripts.1_LULUCF_flux_summation -cn LULUCF_summation --no_upload -bb 110 -10 120 0 -mt standard -mpd test_tile_00N_110E --veg_date 20260130 --veg_mpd global --soc_date 20260611 --soc_mpd global --create_zarr
 
 Full run (150 workers based on discussion with Claude session 'LULUCF 30-m outputs script' about how different numbers of workers will affect runtime):
-python -m src.utilities.create_cluster -n 150 -t 1 -m 64 -i 360 --on_demand -cn LULUCF_summation
+python -m src.utilities.create_cluster -n 150 -t 1 -m 128 -i 360 --on_demand -cn LULUCF_summation
 python -m src.LULUCF.synthesis.scripts.1_LULUCF_flux_summation -cn LULUCF_summation -mt standard -mpd global -cshp s3://gfw2-data/climate/AFOLU_flux_model/fishnet_1x1deg/20250429/fishnet_GADM41_1x1deg__spatial_join_intersect__20250428__center_in.shp --veg_date 20260130 --veg_mpd global --soc_date 20260611 --soc_mpd global --create_zarr --log_note "LULUCF v1.0.0 fluxes: veg v1.0.5 + SOC v1.0.1 + org soil v1.0.1, 2016-2024."
 
 #TODO I had to modify this code a bit to make it backward compatible with the v1.0.5 veg outputs (e.g., s3 paths). TODOs in code.
@@ -231,12 +240,16 @@ def calculate_LULUCF_fluxes(tile_id, is_large_run, stage, no_upload, create_zarr
 
     lu.print_and_log(f"--- Creating 1x1 outputs for {tile_id}: {uu.timestr()}", False, logger_worker)
 
-    # Parallelizes the chunk processing
+    # Theoretically parallelizes the chunk processing but doesn't actually add much benefit because
+    # of GIL contention by numpy and zarr. So, it's mostly running serial. 
+    # However, there are still some time savings of parallelized uploads
+    # (which don't entail GIL contention).
     # Per Claude session 'LULUCF 30-m outputs script'
     def _process_one_chunk(chunk_idx, bounds):
         chunk_stats = []
+        log_messages = []  # collected here, emitted from main thread after each pair finishes
 
-        lu.print_and_log(f"Processing chunk {chunk_idx+1} ({bounds}) of {len(chunk_list_for_tile)} in {tile_id}", is_large_run, logger_worker)
+        log_messages.append((f"Processing chunk {chunk_idx+1} ({bounds}) of {len(chunk_list_for_tile)} in {tile_id}", is_large_run))
 
         bounds_str       = uu.boundstr(bounds)
         subtile_id       = uu.xy_to_tile_id(bounds[0], bounds[3])
@@ -319,7 +332,7 @@ def calculate_LULUCF_fluxes(tile_id, is_large_run, stage, no_upload, create_zarr
             zarr_out_dict[f"{LULUCF_CO2_EMIS_VAR}_{year}"] = veg_co2_emis_all[i]
             zarr_out_dict[f"{LULUCF_CO2_NET_VAR}_{year}"]  = veg_co2_net_all[i]
 
-        lu.print_and_log(f"Writing select outputs to global timeseries zarr for {bounds_str} in {tile_id}: {uu.timestr()}", is_large_run, logger_worker)
+        log_messages.append((f"Writing select outputs to global timeseries zarr for {bounds_str} in {tile_id}: {uu.timestr()}", is_large_run))
         zu.populate_zarr(bounds, bounds_str, create_zarr, cn.veg_outputs_years, False, logger_worker,
                          lulucf_zarr_path, zarr_out_dict, LULUCF_OUTPUTS_TO_ZARR, stage, subtile_id)
 
@@ -331,13 +344,13 @@ def calculate_LULUCF_fluxes(tile_id, is_large_run, stage, no_upload, create_zarr
             f"{LULUCF_CO2_EMIS_VAR}_avg": lulucf_co2_emis_avg,
             f"{LULUCF_CO2_NET_VAR}_avg":  lulucf_co2_net_avg,
         }
-        lu.print_and_log(f"Writing select outputs to global average zarr for {bounds_str} in {tile_id}: {uu.timestr()}", is_large_run, logger_worker)
+        log_messages.append((f"Writing select outputs to global average zarr for {bounds_str} in {tile_id}: {uu.timestr()}", is_large_run))
         zu.populate_zarr(bounds, bounds_str, create_zarr, ['avg'], False, logger_worker,
                          lulucf_avg_zarr_path, avg_zarr_dict, LULUCF_OUTPUTS_TO_ZARR, stage, subtile_id)
 
         # --- Write 1x1 deg per-ha geotifs ---
         if not no_upload:
-            lu.print_and_log(f"Saving 1x1 deg outputs in cluster for {bounds_str} in {tile_id}: {uu.timestr()}", is_large_run, logger_worker)
+            log_messages.append((f"Saving 1x1 deg outputs in cluster for {bounds_str} in {tile_id}: {uu.timestr()}", is_large_run))
             upload_dict = {}
             for i, year in enumerate(cn.veg_outputs_years):
                 emis_dir     = outputs_1x1_dir_by_year[(cn.gross_emis_all_C_pools_all_gases_LULUCF_pattern, year)]
@@ -393,7 +406,7 @@ def calculate_LULUCF_fluxes(tile_id, is_large_run, stage, no_upload, create_zarr
             per_pixel = arr * pixel_area_chunk * cn.m2_to_ha
             chunk_stats.append(uu.calculate_stats(arr, key, bounds_str, subtile_id, 'output_layer', per_pixel))
 
-        lu.print_and_log(f"  {bounds_str}: {process.memory_info().rss / 1024 ** 2:.1f} MB RAM", False, logger_worker)
+        log_messages.append((f"  {bounds_str}: {process.memory_info().rss / 1024 ** 2:.1f} MB RAM: {uu.timestr()}", False))
 
         del lulucf_emis, lulucf_removals, lulucf_net
         del lulucf_emis_avg, lulucf_removals_avg, lulucf_net_avg
@@ -404,15 +417,19 @@ def calculate_LULUCF_fluxes(tile_id, is_large_run, stage, no_upload, create_zarr
             ctypes.CDLL("libc.so.6").malloc_trim(0)
         except Exception:
             pass
-        lu.print_and_log(f"  Chunk {chunk_idx+1} memory: {psutil.Process().memory_info().rss / 1e6:.1f} MB RSS", is_large_run, logger_worker)
-        return chunk_stats
+        log_messages.append((f"  Chunk {chunk_idx+1} memory: {psutil.Process().memory_info().rss / 1e6:.1f} MB RSS", is_large_run))
+        return chunk_stats, log_messages
 
-    # Runs two chunks concurrently because the larger (128GB) workers I'm using have space for that
+    # Runs two chunks concurrently because the larger (128GB) workers I'm using have space for that.
+    # Log messages are collected inside the thread and emitted here on the main thread,
+    # since Dask's log capture only forwards records from the main worker thread.
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
         results = executor.map(_process_one_chunk,
                                range(len(chunk_list_for_tile)),
                                chunk_list_for_tile)
-        for chunk_stats in results:
+        for chunk_stats, log_messages in results:
+            for msg, flag in log_messages:
+                lu.print_and_log(msg, flag, logger_worker)
             chunk_stats_combined.extend(chunk_stats)
 
     tile_end_1x1 = time.time()
@@ -436,17 +453,25 @@ def calculate_LULUCF_fluxes(tile_id, is_large_run, stage, no_upload, create_zarr
     lu.print_and_log(f"--- Creating 10x10 timeseries geotifs for {tile_id}: {uu.timestr()}", False, logger_worker)
 
     def _phase2_var(var):
+        messages = []
         for year_idx in range(cn.veg_end_year_count):
+            t0 = time.time()
             zu.create_10x10_deg_geotif_from_zarr(
                 var, year_idx, tile_id, lulucf_zarr_path, output_base_10x10,
                 cn.LULUCF_model_version_underscore, model_type, model_path_description,
                 no_upload, False, np.nan
             )
+            year = cn.veg_model_start_year + year_idx
+            messages.append((f"  Phase 2: {var} {year} for {tile_id} in {round(time.time() - t0)} s", is_large_run))
+        return messages
 
     # Parallelized with Claude session 'LULUCF 30-m outputs scripts'.
     # Requires memory to be released from Phase 1 for there to be enough memory for this to work.
+    # Messages collected in threads and emitted here (main thread) for Dask console forwarding.
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
-        list(executor.map(_phase2_var, LULUCF_OUTPUTS_TO_ZARR))
+        for var_messages in executor.map(_phase2_var, LULUCF_OUTPUTS_TO_ZARR):
+            for msg, flag in var_messages:
+                lu.print_and_log(msg, flag, logger_worker)
 
     # Clean up before phase 3
     # Per Claude session 'LULUCF 30-m outputs script'
@@ -455,6 +480,7 @@ def calculate_LULUCF_fluxes(tile_id, is_large_run, stage, no_upload, create_zarr
         ctypes.cdll.LoadLibrary("libc.so.6").malloc_trim(0)
     except Exception:
         pass
+    lu.print_and_log(f"Memory after Phase 2 cleanup: {psutil.Process().memory_info().rss / 1e6:.1f} MB", is_large_run, logger_worker)
 
     # -----------------------------------------------------------------------
     # Phase 3: 10x10 deg annual average geotifs from the LULUCF avg zarr
@@ -502,6 +528,7 @@ def calculate_LULUCF_fluxes(tile_id, is_large_run, stage, no_upload, create_zarr
         )
 
         def _phase3_var(pattern_zarr_var):
+            t0 = time.time()
             pattern, zarr_var = pattern_zarr_var
             avg_arr = avg_zarr_read[zarr_var][0, y0_avg:y1_avg, x0_avg:x1_avg]
             data_per_pixel = avg_arr * pixel_area_tile * cn.m2_to_ha
@@ -529,10 +556,14 @@ def calculate_LULUCF_fluxes(tile_id, is_large_run, stage, no_upload, create_zarr
                 inner_ex.submit(uu.write_single_geotiff_to_s3, pattern, 'avg', tile_id, coarse_agg,     np.nan, coarse_transform, s3_crs, logger_worker)
 
             del avg_arr, data_per_pixel, data_fine_trim, reshaped, coarse_agg
+            return (f"  Phase 3: {pattern} for {tile_id} in {round(time.time() - t0)} s", is_large_run)
 
-        # Parallelized with Claude session 'LULUCF 30-m outputs scripts'.
-        # 5 vars run concurrently (~6.4 GB zarr read each = ~32 GB peak), inner 3 file writes
-        # per var also run in parallel. Memory safe: 5 × 6.4 + 2.7 base ≈ 35 GB peak.
+        # 5 vars processed 2 at a time to control memory (Trial 9: max_workers=5 caused OOM
+        # crash within 2 min on every attempt). Per-var peak: avg_arr (~6 GB) + data_per_pixel
+        # (~6 GB) + write buffers (~2 GB) ≈ 14-16 GB active per var. With ~40-50 GB base after
+        # Phase 2 cleanup: max_workers=2 → ~70-80 GB peak, well within 123 GB nanny limit.
+        # Phase 3 reads from avg zarr (1 time slice regardless of year count): year-count-safe.
+        # Messages collected in threads and emitted here (main thread) for Dask console forwarding.
         phase3_vars = [
             (cn.gross_emis_all_C_pools_all_gases_LULUCF_pattern, LULUCF_EMIS_VAR),
             (cn.gross_removals_all_C_pools_LULUCF_pattern,       LULUCF_REMOVALS_VAR),
@@ -540,8 +571,9 @@ def calculate_LULUCF_fluxes(tile_id, is_large_run, stage, no_upload, create_zarr
             (cn.gross_emis_all_C_pools_CO2_only_LULUCF_pattern,  LULUCF_CO2_EMIS_VAR),
             (cn.net_flux_all_C_pools_CO2_only_LULUCF_pattern,    LULUCF_CO2_NET_VAR),
         ]
-        with concurrent.futures.ThreadPoolExecutor(max_workers=5) as executor:
-            list(executor.map(_phase3_var, phase3_vars))
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
+            for msg, flag in executor.map(_phase3_var, phase3_vars):
+                lu.print_and_log(msg, flag, logger_worker)
 
         del pixel_area_tile
 
