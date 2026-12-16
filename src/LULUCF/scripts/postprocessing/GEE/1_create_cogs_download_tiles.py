@@ -36,11 +36,10 @@ Notes:
     - For removals, could try 300 GB of disk. Keep or increase CPU.
     - Using 32 GB workers was WAAAAAY slower. Use 64 instead.
 
-TODO: Change ZSTD back to 22?
-- The COG translation step takes a very long time. How to make this faster?
-- Ask Chris about attaching S3 directory so tiles don't have to be downloaded to save time. Then get rid of download_workers input argument.
+TODO: 
+- Ask Chris about attaching S3 bucket or folder so tiles don't have to be downloaded to save time/ cost. Then get rid of download_workers input argument.
 - Get rid of --tile_ids input argument (option to filter VRT/ COG to only certain tiles)?
-- Upload to GCP is not working
+- Now that runtime is faster, upload directly to GCS and not s3
 """
 
 import argparse
