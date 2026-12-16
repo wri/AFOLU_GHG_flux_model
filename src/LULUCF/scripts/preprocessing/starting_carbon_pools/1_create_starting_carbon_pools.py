@@ -35,6 +35,7 @@ All other GLAD classes (including inland water and built-up) get density of 0 if
 This should help differentiate areas that couldn't possibly have carbon (ocean) from areas that could
 conceivably have carbon (any land and inland water).
 
+#TODO Add adaptive scaling so workers shut down as they are no longer needed (as in summative LULUCF script, added in Claude session 'LULUCF 30-m outputs script')
 TODO Correct starting BGC, deadwood C and litter C for oil palm. Those are currently using natural forest ratios but should use oil palm specifically (Mokany et al for BGC, 0 for deadwood and litter). Make sure veg flux calcs are consistent with this.
 TODO: Step 5, writing outputs to pre-existing global zarr, didnt work for Ctrees. The zarr is initialized with names like carbon_density__AGC__raw__MgC_ha_2015 but populate_zarr() expects core patterns like carbon_density__AGC__raw__MgC because it calls add_units_year_to_pattern() internally before looking up zarr arrays.
 """

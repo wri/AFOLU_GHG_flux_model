@@ -25,6 +25,8 @@ python -m src.LULUCF.scripts.preprocessing.starting_composite_primary_forest.1_s
 Full run:
 python -m src.utilities.create_cluster -n 200 -t 1 -m 4 -cn starting_composite_primary_forest
 python -m src.LULUCF.scripts.preprocessing.starting_composite_primary_forest.1_starting_composite_primary_forest -cn starting_composite_primary_forest -mt standard -mpd global  -cshp s3://gfw2-data/climate/AFOLU_flux_model/fishnet_1x1deg/20250429/fishnet_GADM41_1x1deg__spatial_join_intersect__20250428__center_in.shp --log_note "Creating starting composite primary forest for 2015 for model v1.0.5 (2016-2024)."
+
+#TODO Add adaptive scaling so workers shut down as they are no longer needed (as in summative LULUCF script, added in Claude session 'LULUCF 30-m outputs script')
 """
 
 import argparse

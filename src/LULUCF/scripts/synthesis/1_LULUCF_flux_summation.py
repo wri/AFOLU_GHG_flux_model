@@ -40,7 +40,7 @@ Zarrs:
   • Annual average zarr: 1 year labelled 'avg', chunks (1, 4000, 4000)
 
 Geotif outputs (timeseries and annual avg):
-  • 1x1 deg per-ha
+  • 1x1 deg per-ha (can be optionally turned off. This doesn't save much processing time but does save on storage costs.)
   • 10x10 deg per-ha, per-pixel, and 0.04x0.04 deg aggregated
 
 Processing unit: 10x10 deg tiles (each worker processes 100 constituent 1x1 sub-chunks,
@@ -64,15 +64,15 @@ Needs 128 GB workers because the 10x10 deg tile set creation is so memory intens
 Run from /mnt/c/GIS/git/AFOLU_GHG_flux_model
 
 Local test:
-python -m src.LULUCF.synthesis.scripts.1_LULUCF_flux_summation --run_local --no_upload -bb 110 -10 120 0 -mt standard -mpd test_box --veg_date 20260130 --veg_mpd global --soc_date 20260611 --soc_mpd global  -create_zarr
+python -m src.LULUCF.scripts.synthesis.1_LULUCF_flux_summation --run_local --no_upload -bb 110 -10 120 0 -mt standard -mpd test_box --veg_date 20260130 --veg_mpd global --soc_date 20260611 --soc_mpd global  -create_zarr
 
 Coiled small test:
 python -m src.utilities.create_cluster -n 1 -t 1 -m 128 -i 360 --on_demand -cn LULUCF_summation
-python -m src.LULUCF.synthesis.scripts.1_LULUCF_flux_summation -cn LULUCF_summation --no_upload -bb 110 -10 120 0 -mt standard -mpd test_tile_00N_110E --veg_date 20260130 --veg_mpd global --soc_date 20260611 --soc_mpd global --create_zarr
+python -m src.LULUCF.scripts.synthesis.1_LULUCF_flux_summation -cn LULUCF_summation -bb 110 -10 120 0 -mt standard -mpd test_tile_00N_110E --veg_date 20260130 --veg_mpd global --soc_date 20260611 --soc_mpd global --create_zarr
 
 Full run (150 workers based on discussion with Claude session 'LULUCF 30-m outputs script' about how different numbers of workers will affect runtime):
 python -m src.utilities.create_cluster -n 150 -t 1 -m 128 -i 360 --on_demand -cn LULUCF_summation
-python -m src.LULUCF.synthesis.scripts.1_LULUCF_flux_summation -cn LULUCF_summation -mt standard -mpd global -cshp s3://gfw2-data/climate/AFOLU_flux_model/fishnet_1x1deg/20250429/fishnet_GADM41_1x1deg__spatial_join_intersect__20250428__center_in.shp --veg_date 20260130 --veg_mpd global --soc_date 20260611 --soc_mpd global --create_zarr --log_note "LULUCF v1.0.0 fluxes: veg v1.0.5 + SOC v1.0.1 + org soil v1.0.1, 2016-2024."
+python -m src.LULUCF.scripts.synthesis.1_LULUCF_flux_summation -cn LULUCF_summation -mt standard --no_1x1 -mpd global -cshp s3://gfw2-data/climate/AFOLU_flux_model/fishnet_1x1deg/20250429/fishnet_GADM41_1x1deg__spatial_join_intersect__20250428__center_in.shp --veg_date 20260130 --veg_mpd global --soc_date 20260611 --soc_mpd global --create_zarr --log_note "LULUCF v1.0.0 fluxes with CO2-only emissions and net flux (5 output vars): veg v1.0.5 + SOC v1.0.1 + org soil v1.0.1, 2016-2024."
 
 #TODO I had to modify this code a bit to make it backward compatible with the v1.0.5 veg outputs (e.g., s3 paths). TODOs in code.
 #TODO Include output for total carbon density (vegetation + soil) (need to use different SOC blocks for different vegetation years)
@@ -191,7 +191,7 @@ def period_mean(arr_3d):
 # Worker function
 # ---------------------------------------------------------------------------
 
-def calculate_LULUCF_fluxes(tile_id, is_large_run, stage, no_upload, create_zarr,
+def calculate_LULUCF_fluxes(tile_id, is_large_run, stage, no_upload, no_1x1, create_zarr,
                               veg_zarr_path, soc_zarr_path,
                               lulucf_zarr_path, lulucf_avg_zarr_path,
                               outputs_1x1_dir_by_year, outputs_1x1_avg_dirs,
@@ -349,7 +349,7 @@ def calculate_LULUCF_fluxes(tile_id, is_large_run, stage, no_upload, create_zarr
                          lulucf_avg_zarr_path, avg_zarr_dict, LULUCF_OUTPUTS_TO_ZARR, stage, subtile_id)
 
         # --- Write 1x1 deg per-ha geotifs ---
-        if not no_upload:
+        if not no_upload and not no_1x1:
             log_messages.append((f"Saving 1x1 deg outputs in cluster for {bounds_str} in {tile_id}: {uu.timestr()}", is_large_run))
             upload_dict = {}
             for i, year in enumerate(cn.veg_outputs_years):
@@ -461,8 +461,8 @@ def calculate_LULUCF_fluxes(tile_id, is_large_run, stage, no_upload, create_zarr
                 cn.LULUCF_model_version_underscore, model_type, model_path_description,
                 no_upload, False, np.nan
             )
-            year = cn.veg_model_start_year + year_idx
-            messages.append((f"  Phase 2: {var} {year} for {tile_id} in {round(time.time() - t0)} s", is_large_run))
+            year = cn.veg_outputs_years[year_idx]
+            messages.append((f"  Phase 2: {var} {year} for {tile_id} in {round(time.time() - t0)} s", False))
         return messages
 
     # Parallelized with Claude session 'LULUCF 30-m outputs scripts'.
@@ -556,7 +556,7 @@ def calculate_LULUCF_fluxes(tile_id, is_large_run, stage, no_upload, create_zarr
                 inner_ex.submit(uu.write_single_geotiff_to_s3, pattern, 'avg', tile_id, coarse_agg,     np.nan, coarse_transform, s3_crs, logger_worker)
 
             del avg_arr, data_per_pixel, data_fine_trim, reshaped, coarse_agg
-            return (f"  Phase 3: {pattern} for {tile_id} in {round(time.time() - t0)} s", is_large_run)
+            return (f"  Phase 3: {pattern} for {tile_id} in {round(time.time() - t0)} s", False)
 
         # 5 vars processed 2 at a time to control memory (Trial 9: max_workers=5 caused OOM
         # crash within 2 min on every attempt). Per-var peak: avg_arr (~6 GB) + data_per_pixel
@@ -592,7 +592,7 @@ def calculate_LULUCF_fluxes(tile_id, is_large_run, stage, no_upload, create_zarr
 def main(cluster_name, model_type,
          veg_date, veg_model_path_description,
          soc_date, soc_model_path_description,
-         run_local=False, no_stats=False, no_log=False, no_upload=False, create_zarr=False,
+         run_local=False, no_stats=False, no_log=False, no_upload=False, no_1x1=False, create_zarr=False,
          chunk_shapefile_uri=False, bounding_box=None, chunk_size_deg=None, first_chunks=None,
          run_date=None, model_path_description=None, log_note=None):
 
@@ -617,7 +617,7 @@ def main(cluster_name, model_type,
     main_logger.info(f"Model path descriptor: {model_path_description};  Run date: {run_date}")
     main_logger.info(f"Veg zarr date: {veg_date};  SOC zarr date: {soc_date}")
     main_logger.info(f"Organic soil zarr: {cn.organic_soil_zarr_path}")
-    main_logger.info(f"no_upload: {no_upload};  create_zarr: {create_zarr}")
+    main_logger.info(f"no_upload: {no_upload};  no_1x1 deg geotif creation: {no_1x1};  create_zarr: {create_zarr}")
     main_logger.info(f"SOC block 1 zarr idx: {SOC_BLOCK1_ZARR_IDX} (SOC_density_intervals[3]=2020, i.e. avg(2010-2015) vs. avg(2015-2020)")
     main_logger.info(f"Org soil block 1 idx: {ORG_SOIL_BLOCK1_ZARR_IDX};  block 2 idx: {ORG_SOIL_BLOCK2_ZARR_IDX}")
 
@@ -759,7 +759,7 @@ def main(cluster_name, model_type,
     futures = [
         client.submit(
             calculate_LULUCF_fluxes,
-            tile_id, is_large_run, stage, no_upload, create_zarr,
+            tile_id, is_large_run, stage, no_upload, no_1x1, create_zarr,
             veg_zarr_path, soc_zarr_path,
             LULUCF_annual_zarr_path, LULUCF_avg_zarr_path,
             outputs_1x1_dir_by_year, outputs_1x1_avg_dirs,
@@ -791,30 +791,20 @@ def main(cluster_name, model_type,
     # -----------------------------------------------------------------------
     # Steps 6-11: Logs, stats, resize, count, merge (same pattern as SOC script)
     # -----------------------------------------------------------------------
-    if not run_local:
-        worker_log_local_path_prelim = lu.compile_worker_logs(no_log, cluster, stage, start_time, main_logger)
-        uu.stage_duration(start_time, uu.timestr(), f"{stage} with preliminary worker log", main_logger)
-
     if (not no_stats) and success_count > 0:
         uu.compile_1x1_chunk_stats(all_stats, chunk_shapefile_uri, stage, no_upload, main_logger)
         uu.stage_duration(start_time, uu.timestr(), f"{stage} with chunk stats", main_logger)
 
     if not run_local:
         worker_log_local_path = lu.compile_worker_logs(no_log, cluster, stage, start_time, main_logger)
-        uu.stage_duration(start_time, uu.timestr(), f"{stage} with worker log compilation", main_logger)
-
-    if not run_local:
-        workers = client.scheduler_info()["workers"]
-        if len(workers) > 10:
-            main_logger.info("Resizing cluster to 1 worker for counts/log")
-            resize_cluster.resize_coiled_cluster(cluster_name, 1)
+        uu.stage_duration(start_time, uu.timestr(), f"{stage} with preliminary worker log", main_logger)
 
     # Counts output 1x1 and 10x10 deg geotifs
     if not no_upload and is_large_run:
         for pattern in LULUCF_OUTPUTS_TO_ZARR:
             for year in list(cn.veg_outputs_years) + ['avg']:
                 folder_1x1 = outputs_1x1_dir_by_year.get((pattern, year)) or outputs_1x1_avg_dirs.get(pattern)
-                if folder_1x1:
+                if folder_1x1 and not no_1x1:
                     _, count = uu.list_raster_full_paths_in_s3_folder_and_count(folder_1x1)
                     main_logger.info(f"  1x1 outputs in {folder_1x1}: {count}")
 
@@ -860,7 +850,8 @@ if __name__ == "__main__":
     parser.add_argument('--run_local',   action='store_true')
     parser.add_argument('--no_stats',    action='store_true')
     parser.add_argument('--no_log',      action='store_true')
-    parser.add_argument('--no_upload',   action='store_true')
+    parser.add_argument('--no_upload',   action='store_true', help='Skips uploading any and all outputs to s3')
+    parser.add_argument('--no_1x1',      action='store_true', help='Skip 1x1 deg geotif creation and upload (zarr and 10x10 outputs unaffected)')
     parser.add_argument('--create_zarr', action='store_true')
 
     args = parser.parse_args()
@@ -876,6 +867,7 @@ if __name__ == "__main__":
         no_stats                   = args.no_stats,
         no_log                     = args.no_log,
         no_upload                  = args.no_upload,
+        no_1x1                     = args.no_1x1,
         create_zarr                = args.create_zarr,
         chunk_shapefile_uri        = args.chunk_shapefile_uri,
         bounding_box               = args.bounding_box,

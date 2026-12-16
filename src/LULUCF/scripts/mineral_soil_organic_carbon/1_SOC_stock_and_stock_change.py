@@ -36,6 +36,7 @@ python -m src.LULUCF.scripts.mineral_soil_organic_carbon.1_SOC_stock_and_stock_c
 Based on https://chatgpt.com/g/g-vK4oPfjfp-coding-assistant/c/6877a34b-02cc-800a-88cc-a123cdc9ed1b
 
 #TODO Change output stock year to a middle year of the interval (e.g., 2000/2005 becomes 2002 or 2003). Not sure about the output change year.
+#TODO Add adaptive scaling so workers shut down as they are no longer needed (as in summative LULUCF script, added in Claude session 'LULUCF 30-m outputs script')
 """
 
 import argparse
