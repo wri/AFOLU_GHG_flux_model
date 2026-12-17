@@ -18,13 +18,21 @@ import pandas as pd
 # PATHS / SETTINGS
 # ---------------------------------------------------------------------
 
-veg_parquet = ("/mnt/c/GIS/AFOLU_flux_model/LULUCF/zonal_statistics/LULUCF__v1_0_0__for_figures__wide__20260802_wdpa_fixed__from_Erin_Glen_via_Slack_20260803.parquet")
-org_soil_parquet = ("/mnt/c/GIS/AFOLU_flux_model/LULUCF/zonal_statistics/LULUCF__v1_0_0__for_figures__wide__20260827_annual_v2_fixed.parquet")
+veg_parquet = ("/mnt/c/GIS/afolu_model/vegetation/LULUCF__v1_0_0__for_figures__wide__20260802_wdpa_fixed__from_Erin_Glen_via_Slack_20260803.parquet")
+org_soil_parquet = ("/mnt/c/GIS/afolu_model/organic_soils/LULUCF__v1_0_0__for_figures__wide__20260827_annual_v2_fixed.parquet")
 
-output_dir = ("/mnt/c/GIS/AFOLU_flux_model/LULUCF/zonal_statistics/iso_summary")
-output_file = os.path.join(output_dir, "LGMS_Horizon_Launch_QC_iso_summary.xlsx")
+output_dir = ("/mnt/c/GIS/afolu_model/LULUCF/zonal_statistics/URY/")
+output_file = os.path.join(output_dir, "iso_summary_URY_CO2_only.xlsx")
 
-isos = ["GMB", "IDN", "BOL", "SWE", "BRA", "COL", "COD", "GAB", "CHN", "JPN"]
+
+isos = ["URY" ]
+
+# Annex I Countries
+# isos = ["AUS", "AUT", "BLR", "BEL", "BGR", "CAN", "HRV", "CYP", "CZE", "DNK", "EST",
+#         "FIN", "FRA", "DEU", "GRC", "HUN", "ISL", "IRL", "ITA", "JPN", "LVA", "LIE",
+#         "LTU", "LUX", "MLT", "MCO", "NLD", "NZL", "NOR", "POL", "PRT", "ROU", "RUS",
+#         "SVK", "SVN", "ESP", "SWE", "CHE", "TUR", "UKR", "GBR", "USA" ]
+
 # isos =['AFG' 'ALB' 'DZA' 'AND' 'AGO' 'AIA' 'ATG' 'ARG' 'ARM' 'ABW' 'AUS' 'AUT'
 #        'AZE' 'BHS' 'BHR' 'BGD' 'BRB' 'BLR' 'BEL' 'BLZ' 'BEN' 'BMU' 'BTN' 'BOL'
 #        'BES' 'BIH' 'BWA' 'BRA' 'VGB' 'BRN' 'BGR' 'BFA' 'BDI' 'KHM' 'CMR' 'CAN'
@@ -52,12 +60,24 @@ years = list(range(2016, 2025))
 # SOURCE COLUMNS
 # ---------------------------------------------------------------------
 
-#LULUCF
+#LULUCF, all gases
+# removals_col = "veg__gross_removals__all_C_pools__MgCO2_yr"
+# emissions_col = ( "veg__gross_emissions__all_C_pools__all_gases__MgCO2e_yr")
+# mineral_removals_col = ("SOC_gain__mineral_soil_extent__0_30cm_MgCO2_yr")
+# mineral_emissions_col = ("SOC_loss__mineral_soil_extent__0_30cm_MgCO2_yr")
+# organic_emissions_col = ("org_soil_emis__all_gases__MgCO2e_yr")
+
+#LULUCF, CO2_only
 removals_col = "veg__gross_removals__all_C_pools__MgCO2_yr"
-emissions_col = ( "veg__gross_emissions__all_C_pools__all_gases__MgCO2e_yr")
+emissions_col = ( "veg__gross_emissions__all_C_pools__CO2_only__MgCO2_yr")
 mineral_removals_col = ("SOC_gain__mineral_soil_extent__0_30cm_MgCO2_yr")
 mineral_emissions_col = ("SOC_loss__mineral_soil_extent__0_30cm_MgCO2_yr")
-organic_emissions_col = ("org_soil_emis__all_gases__MgCO2e_yr")
+organic_emissions_cols = [
+    "org_soil_drained_burned__CO2__MgCO2_yr",
+    "org_soil_drained_only__CO2__MgCO2_yr",
+    "org_soil_burned_only__CO2__MgCO2_yr",
+]
+organic_emissions_col = "org_soil_total__CO2__MgCO2_yr"   # Sum of organic_emissions_cols, made after reading the parquet
 
 
 # ---------------------------------------------------------------------
@@ -115,6 +135,12 @@ print("\nRows before filtering:", len(df))
 # ---------------------------------------------------------------------
 df = df[df["adm0"].isin(isos) & df["year"].isin(years)].copy()
 org_df = org_df[org_df["adm0"].isin(isos) & org_df["year"].isin(years)].copy()
+
+# Organic soil CO2 emissions: drained_burned + drained + burned
+missing = [c for c in organic_emissions_cols if c not in org_df.columns]
+if missing:
+    raise KeyError(f"Not in the organic soil parquet: {missing}")
+org_df[organic_emissions_col] = org_df[organic_emissions_cols].sum(axis=1, min_count=1)
 
 # ---------------------------------------------------------------------
 # HELPER

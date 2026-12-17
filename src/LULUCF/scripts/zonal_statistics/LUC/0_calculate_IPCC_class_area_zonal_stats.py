@@ -1,8 +1,7 @@
 """
 Purpose: Calculates the total area of IPCC land use classes for each 10x10 deg tile, by country, primary forest, land state,
 IPCC class, IPCC change, IPCC summary and IPCC node, for each year 2016-2024. Every pixel is counted whether or not it has flux.
-Use these tables for total country/class areas. Flux zonal stats are calculated separately by
-0_calculate_LULUCF_vegetation_soil_IPCC_zonal_stats.py.
+Use these tables for total country/class areas. Flux zonal stats are calculated separately by 0_calculate_LULUCF_vegetation_soil_IPCC_zonal_stats.py.
 
 Tile tables are written to <land_use_zonal_stats_table_folder>/ipcc_class_area/ and combined into
 ipcc_class_area_by_country_v<version>_<description>_<timestamp> (.parquet, .csv, _wide.csv) in <land_use_zonal_stats_table_folder>.
@@ -23,9 +22,21 @@ Sweden:
 python -m src.utilities.create_cluster -n 15 -m 32 -cn IPCC_area_zonal_stats__Sweden --zonal_stats
 python -m src.LULUCF.scripts.zonal_statistics.LUC.0_calculate_IPCC_class_area_zonal_stats -cn IPCC_area_zonal_stats__Sweden -bb 10 55 25 70 -zd Sweden
 
+Uruguay:
+python -m src.utilities.create_cluster -n 10 -m 32 -cn IPCC_area_zonal_stats__Uruguay --zonal_stats
+python -m src.LULUCF.scripts.zonal_statistics.LUC.0_calculate_IPCC_class_area_zonal_stats -cn IPCC_area_zonal_stats__Uruguay -bb -60 -35 -53 -30 -zd URY
+
 Global run:
 python -m src.utilities.create_cluster -n 25 -m 64 -cn IPCC_area_zonal_stats__global --zonal_stats
-python -m src.LULUCF.scripts.zonal_statistics.LUC.0_calculate_IPCC_class_area_zonal_stats -cn IPCC_area_zonal_stats__global -zd global
+python -m src.LULUCF.scripts.zonal_statistics.LUC.0_calculate_IPCC_class_area_zonal_stats -cn IPCC_area_zonal_stats__global -zd global_ipcc_area
+
+Notes:
+    - Took 7.5 minutes to run for Sweden (4 10x10 degree tiles) with 15 workers (7 credits, $0.45)
+    - Took 5 minutes to run for Uruguay (< 10x10 degree tile) with 10 workers (3 credits, $0.20)
+    - Took 4 hours to run globally (356 10x10 degree tiles) with 25 workers (809 credits, $47.69)
+
+TODO:
+- Update local output path and add s3 upload step
 """
 
 import argparse
