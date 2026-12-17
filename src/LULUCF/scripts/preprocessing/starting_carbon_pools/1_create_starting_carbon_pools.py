@@ -35,6 +35,7 @@ All other GLAD classes (including inland water and built-up) get density of 0 if
 This should help differentiate areas that couldn't possibly have carbon (ocean) from areas that could
 conceivably have carbon (any land and inland water).
 
+#TODO Add adaptive scaling so workers shut down as they are no longer needed (as in summative LULUCF script, added in Claude session 'LULUCF 30-m outputs script')
 TODO Correct starting BGC, deadwood C and litter C for oil palm. Those are currently using natural forest ratios but should use oil palm specifically (Mokany et al for BGC, 0 for deadwood and litter). Make sure veg flux calcs are consistent with this.
 TODO: Step 5, writing outputs to pre-existing global zarr, didnt work for Ctrees. The zarr is initialized with names like carbon_density__AGC__raw__MgC_ha_2015 but populate_zarr() expects core patterns like carbon_density__AGC__raw__MgC because it calls add_units_year_to_pattern() internally before looking up zarr arrays.
 """
@@ -51,7 +52,6 @@ import fsspec
 import math
 import xarray as xr
 import resource
-from concurrent.futures import ThreadPoolExecutor
 
 from dask.distributed import print
 from numba import jit
@@ -588,19 +588,11 @@ def create_and_upload_starting_C_densities(bounds, mangrove_C_ratio_array, downl
             else:
                 float_outputs[key] = metadata
 
-        # Converts output numpy arrays to local rasters and puts them in a list of files to upload in parallel.
-        # Different NoData values for float vs. int
-        upload_tasks = uu.save_and_upload_small_raster_set(bounds, chunk_length_pixels, tile_id, bounds_str,
-                                                           float_outputs, is_large_run, logger_worker, np.nan)
-        upload_tasks += uu.save_and_upload_small_raster_set(bounds, chunk_length_pixels, tile_id, bounds_str,
-                                                            uint8_outputs, is_large_run, logger_worker, None)
-
-        # Only prints if not a final run
-        lu.print_and_log(f"Upload tasks created for {bounds_str} in {tile_id}. Uploading now: {uu.timestr()}", is_large_run, logger_worker)
-
-        # Executes uploads in parallel
-        with ThreadPoolExecutor(max_workers=5) as executor:
-            executor.map(lambda args: uu.upload_raster_to_s3(*args), upload_tasks)
+        # Different NoData values for float vs. int; each set is written and uploaded in parallel.
+        uu.save_and_upload_small_raster_set(bounds, chunk_length_pixels, tile_id, bounds_str,
+                                            float_outputs, is_large_run, logger_worker, np.nan, max_workers=15)
+        uu.save_and_upload_small_raster_set(bounds, chunk_length_pixels, tile_id, bounds_str,
+                                            uint8_outputs, is_large_run, logger_worker, None, max_workers=15)
 
         # Only prints if not a final run
         upload_end_time = time.time()

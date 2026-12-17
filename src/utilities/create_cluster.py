@@ -59,7 +59,8 @@ def write_gcp_creds():
     return destination, os.path.exists(destination)
 
 
-def create_cluster(cluster_name, n_workers, worker_memory, threads_per_worker=None, disk_space = None, on_demand=False, zonal_stats=False, cog=False, gcp=None):
+def create_cluster(cluster_name, n_workers, worker_memory, threads_per_worker=None, disk_space = None,
+                   on_demand=False, zonal_stats=False, cog=False, gcp=None, idle_timeout=None):
 
     if zonal_stats or ("zonal" in cluster_name) or ("stats" in cluster_name):
         print("Using zonal stats worker configuration")
@@ -78,12 +79,14 @@ def create_cluster(cluster_name, n_workers, worker_memory, threads_per_worker=No
     scheduler_memory_str = f"{worker_memory}GiB"
 
     if worker_memory == 128:
-        idle_timeout = 10
+        if idle_timeout is None:
+            idle_timeout = 10
         scheduler_vm_type = "x2iedn.xlarge"    # 4 vCPU/worker
         worker_vm_type = "x2iedn.xlarge"
 
     elif worker_memory == 64:
-        idle_timeout = 15
+        if idle_timeout is None:
+            idle_timeout = 15
         if zonal_stats == True:
             scheduler_vm_type = "r8g.xlarge"  # 8 vCPU/worker, what Solomon used for zonal stats
             worker_vm_type = "r8g.2xlarge"
@@ -95,7 +98,8 @@ def create_cluster(cluster_name, n_workers, worker_memory, threads_per_worker=No
             worker_vm_type = "x8g.xlarge"
 
     elif worker_memory == 32:
-        idle_timeout = 20
+        if idle_timeout is None:
+            idle_timeout = 20
         if zonal_stats == True:
             scheduler_vm_type = "r8g.large"    # 4 vCPU/worker, same series as Solomon used for zonal stats
             worker_vm_type = "r8g.xlarge"
@@ -109,7 +113,8 @@ def create_cluster(cluster_name, n_workers, worker_memory, threads_per_worker=No
         # worker_vm_type = "x2gd.large"      # per https://chatgpt.com/g/g-p-69399a7fcc808191b337d3fac695447c-afolu-flux-model/c/694bfc7f-fab0-8332-b903-d5efa84b61c3
 
     elif worker_memory == 16:
-        idle_timeout = 25
+        if idle_timeout is None:
+            idle_timeout = 25
         if zonal_stats == True:
             scheduler_vm_type = "r8g.medium"    # 2 vCPU/worker, same series as Solomon used for zonal stats
             worker_vm_type = "r8g.large"
@@ -121,12 +126,14 @@ def create_cluster(cluster_name, n_workers, worker_memory, threads_per_worker=No
             worker_vm_type = "x2gd.medium"
 
     elif worker_memory == 8:
-        idle_timeout = 25
+        if idle_timeout is None:
+            idle_timeout = 25
         scheduler_vm_type = "r8g.medium"   # 1 vCPU/worker
         worker_vm_type = "r8g.medium"
 
     elif worker_memory == 4:
-        idle_timeout = 25
+        if idle_timeout is None:
+            idle_timeout = 25
         scheduler_vm_type = "m8g.medium"   # 1 vCPU/worker
         worker_vm_type = "m8g.medium"
 
@@ -284,6 +291,7 @@ if __name__ == "__main__":
     parser.add_argument('-od', '--on_demand', action='store_true', help='Use on-demand workers (not spot workers)')
     parser.add_argument('-zs', '--zonal_stats', action='store_true', help='Use zonal stats worker configuration')
     parser.add_argument('-c', '--cog', action='store_true', help='Use cog worker configuration')
+    parser.add_argument('-i', '--idle_timeout', required=False, help='Set idle time')
 
     # Options to copy certain local environments into Coiled workers
     parser.add_argument("--gcp", action="store_true", help="If set, copy local GOOGLE_CLOUD_PROJECT and GOOGLE_APPLICATION_CREDENTIALS into the Coiled cluster.")
@@ -299,9 +307,11 @@ if __name__ == "__main__":
     zonal_stats = args.zonal_stats
     cog = args.cog
     gcp = args.gcp
+    idle_timeout = args.idle_timeout
 
     # Create the cluster with command line arguments
-    cluster = create_cluster(cluster_name, n_workers, worker_memory, threads_per_worker, disk_space=disk_space, on_demand=on_demand, zonal_stats=zonal_stats, cog=cog, gcp=gcp)
+    cluster = create_cluster(cluster_name, n_workers, worker_memory, threads_per_worker, disk_space=disk_space,
+                             on_demand=on_demand, zonal_stats=zonal_stats, cog=cog, gcp=gcp, idle_timeout=idle_timeout)
 
     # client = Client(cluster)
     # print(client.run(check_worker_memory_config))

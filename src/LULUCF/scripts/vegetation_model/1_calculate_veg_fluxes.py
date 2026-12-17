@@ -47,7 +47,8 @@ https://app.asana.com/1/25496124013636/task/1206230383901961/comment/12106415042
 
 #TODO update 1km drivers to correct year. Currently using through 2023. (But this would also mean changing it for zonal stats, including organic soil and mineral soil zstats. So, need to think through that.)
 #TODO Migrate inputs and outputs to new lcl bucket
-#TODO Update through 2025
+#TODO Update through 2025 with Peter's new data
+#TODO Add adaptive scaling so workers shut down as they are no longer needed (as in summative LULUCF script, added in Claude session 'LULUCF 30-m outputs script')
 #TODO Set storage class to cheaper type when uploading outputs   aws s3 cp <src> <dst> --storage-class INTELLIGENT_TIERING
 #TODO Mel Update mangrove branches with 2015-2020 data only and use new NoData vs. 0 convention (discuss with David before implementing)
 #TODO Review AI audit of repo from Craig Mills (Slack) for any other issues to address
@@ -1868,14 +1869,11 @@ def calculate_and_upload_vegetation_fluxes(bounds, primary_forest_RF_array, part
         float_outputs = {key: value for key, value in out_dict_all_dtypes.items() if value[1].startswith('float')}
         int_outputs = {key: value for key, value in out_dict_all_dtypes.items() if not value[1].startswith('float')}
 
-        upload_tasks = uu.save_and_upload_small_raster_set(bounds, chunk_length_pixels, tile_id, bounds_str, float_outputs, is_large_run, logger_worker, np.nan)
-        upload_tasks += uu.save_and_upload_small_raster_set(bounds, chunk_length_pixels, tile_id, bounds_str, int_outputs, is_large_run, logger_worker, None)
-
         lu.print_and_log(f"Upload tasks created for {bounds_str} in {tile_id}. Uploading now: {uu.timestr()}", False, logger_worker)
-
-        # Execute uploads in parallel
-        with ThreadPoolExecutor(max_workers=3) as executor:
-            executor.map(lambda args: uu.upload_raster_to_s3(*args), upload_tasks)
+        uu.save_and_upload_small_raster_set(bounds, chunk_length_pixels, tile_id, bounds_str, float_outputs,
+                                            is_large_run, logger_worker, np.nan, max_workers=15)
+        uu.save_and_upload_small_raster_set(bounds, chunk_length_pixels, tile_id, bounds_str, int_outputs, is_large_run,
+                                            logger_worker, None, max_workers=15)
 
         upload_end_time = time.time()
         lu.print_and_log(f"Uploads completed for {bounds_str} in {tile_id} in {round(upload_end_time - upload_start_time)} seconds: {uu.timestr()}", False, logger_worker)

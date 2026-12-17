@@ -25,6 +25,8 @@ python -m src.LULUCF.scripts.preprocessing.starting_composite_primary_forest.1_s
 Full run:
 python -m src.utilities.create_cluster -n 200 -t 1 -m 4 -cn starting_composite_primary_forest
 python -m src.LULUCF.scripts.preprocessing.starting_composite_primary_forest.1_starting_composite_primary_forest -cn starting_composite_primary_forest -mt standard -mpd global  -cshp s3://gfw2-data/climate/AFOLU_flux_model/fishnet_1x1deg/20250429/fishnet_GADM41_1x1deg__spatial_join_intersect__20250428__center_in.shp --log_note "Creating starting composite primary forest for 2015 for model v1.0.5 (2016-2024)."
+
+#TODO Add adaptive scaling so workers shut down as they are no longer needed (as in summative LULUCF script, added in Claude session 'LULUCF 30-m outputs script')
 """
 
 import argparse
@@ -38,7 +40,6 @@ import fsspec
 import xarray as xr
 import resource
 
-from concurrent.futures import ThreadPoolExecutor
 from dask.distributed import print
 
 # Project imports
@@ -195,16 +196,8 @@ def create_and_upload_starting_composite_primary_forest(bounds, download_dict_wi
             # Dictionary with metadata for each array
             out_dict_all_dtypes[key] = [value, data_type, out_pattern, year_range, s3_path_without_bucket]
 
-        # Converts output numpy arrays to local rasters and puts them in a list of files to upload in parallel
-        upload_tasks = uu.save_and_upload_small_raster_set(bounds, chunk_length_pixels, tile_id, bounds_str,
-                                                           out_dict_all_dtypes, is_large_run, logger_worker, out_no_data_val)
-
-        # Only prints if not a final run
-        lu.print_and_log(f"Upload tasks created for {bounds_str} in {tile_id}. Uploading now: {uu.timestr()}", is_large_run, logger_worker)
-
-        # Executes uploads in parallel
-        with ThreadPoolExecutor(max_workers=5) as executor:
-            executor.map(lambda args: uu.upload_raster_to_s3(*args), upload_tasks)
+        uu.save_and_upload_small_raster_set(bounds, chunk_length_pixels, tile_id, bounds_str,
+                                            out_dict_all_dtypes, is_large_run, logger_worker, out_no_data_val, max_workers=15)
 
         # Only prints if not a final run
         upload_end_time = time.time()

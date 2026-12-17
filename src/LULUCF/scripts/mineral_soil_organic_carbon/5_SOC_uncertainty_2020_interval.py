@@ -485,13 +485,10 @@ def compute_soc_uncertainty(bounds, is_large_run, stage, no_upload,
             ],
         }
 
-        upload_tasks = uu.save_and_upload_small_raster_set(
+        uu.save_and_upload_small_raster_set(
             bounds, chunk_length_pixels_120m, tile_id, bounds_str,
-            out_dict, is_large_run, logger_worker, np.nan
+            out_dict, is_large_run, logger_worker, np.nan, max_workers=15
         )
-
-        with ThreadPoolExecutor(max_workers=5) as executor:
-            executor.map(lambda args: uu.upload_raster_to_s3(*args), upload_tasks)
 
         upload_end_time = time.time()
         lu.print_and_log(f"Uploads completed for {bounds_str} in {tile_id} in {round(upload_end_time - upload_start_time)} seconds: {uu.timestr()}",False, logger_worker)

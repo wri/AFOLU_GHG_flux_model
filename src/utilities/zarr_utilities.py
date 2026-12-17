@@ -1,4 +1,5 @@
 import os
+import concurrent.futures
 import boto3
 import fsspec
 import pandas as pd
@@ -374,6 +375,13 @@ def populate_zarr(bounds, bounds_str, create_zarr, interval_end_years, is_large_
             for var in outputs_to_zarr_with_pattern
             if var in z
         }
+
+        # Raises error if the variable isn't found in the zarr.
+        # Otherwise this keeps running even if the variable isn't int he zarr.
+        # From Claude session 'LULUCF 30-m outputs script'
+        missing = set(outputs_to_zarr_with_pattern) - set(zarr_arrays)
+        if missing:
+            raise KeyError(f"Variables not found in zarr {mega_zarr_path}: {missing}")
 
         n_years = len(interval_end_years)
 
@@ -1219,15 +1227,25 @@ def create_10x10_deg_geotif_from_zarr(var, year_idx, tile_id, raw_path, output_b
         # GeoTransform for coarse (0.04 deg) resolution grid
         coarse_transform = from_origin(min_x, max_y, cn.global_geotif_resolution, cn.global_geotif_resolution)
 
-        # Writes per-ha geotif to S3
-        valid_pixel_count_per_ha = uu.write_single_geotiff_to_s3(var, year, tile_id, data_per_ha, no_data_val, transform, s3_filename_per_ha, logger_worker)
+        # Writes per-ha, per-pixel, and coarse geotifs to S3 in parallel using concurrent threads.
+        # Per-pixel and coarse only apply to float32 outputs (numeric model outputs).
+        # From Claude session 'LULUCF 30-m outputs script'
+        is_float32 = model_zarr_store[var_with_unit].dtype == np.float32
 
-        # Conditionally writes per-pixel output and 0.04x0.04 res output (only if dataset is float32, i.e. numeric output from model).
-        if model_zarr_store[var_with_unit].dtype == np.float32:
-            valid_pixel_count_per_pixel = uu.write_single_geotiff_to_s3(var, year, tile_id, data_per_pixel, no_data_val, transform, s3_filename_per_pixel, logger_worker)
+        upload_tasks = [
+            (var, year, tile_id, data_per_ha, no_data_val, transform, s3_filename_per_ha, logger_worker),
+        ]
+        if is_float32:
+            upload_tasks.append((var, year, tile_id, data_per_pixel, no_data_val, transform, s3_filename_per_pixel, logger_worker))
+            upload_tasks.append((var, year, tile_id, coarse_agg, no_data_val, coarse_transform, s3_filename_coarse, logger_worker))
 
-            # valid_pixel_count_coarse not used. Not doing anything with stats from the aggregated output
-            valid_pixel_count_coarse = uu.write_single_geotiff_to_s3(var, year, tile_id, coarse_agg, no_data_val, coarse_transform, s3_filename_coarse, logger_worker)
+        with concurrent.futures.ThreadPoolExecutor(max_workers=3) as executor:
+            upload_results = list(executor.map(lambda args: uu.write_single_geotiff_to_s3(*args), upload_tasks))
+
+        valid_pixel_count_per_ha = upload_results[0]
+        if is_float32:
+            valid_pixel_count_per_pixel = upload_results[1]
+            valid_pixel_count_coarse = upload_results[2]
         else:
             valid_pixel_count_per_pixel = None
             valid_pixel_count_coarse = None
