@@ -203,8 +203,6 @@ def compute_soc_uncertainty(bounds, is_large_run, stage, no_upload,
     logger_worker = lu.setup_logging_worker()
     chunk_start_time = time.time()
 
-    uu.rename_s3_task_file(stage, bounds, 'preprocessing_', is_large_run, logger_worker)
-
     bounds_str = uu.boundstr(bounds)
     tile_id = uu.xy_to_tile_id(bounds[0], bounds[3])
     chunk_length_pixels_30m  = uu.calc_chunk_length_pixels(bounds)
@@ -487,21 +485,16 @@ def compute_soc_uncertainty(bounds, is_large_run, stage, no_upload,
             ],
         }
 
-        upload_tasks = uu.save_and_upload_small_raster_set(
+        uu.save_and_upload_small_raster_set(
             bounds, chunk_length_pixels_120m, tile_id, bounds_str,
-            out_dict, is_large_run, logger_worker, np.nan
+            out_dict, is_large_run, logger_worker, np.nan, max_workers=15
         )
-
-        with ThreadPoolExecutor(max_workers=5) as executor:
-            executor.map(lambda args: uu.upload_raster_to_s3(*args), upload_tasks)
 
         upload_end_time = time.time()
         lu.print_and_log(f"Uploads completed for {bounds_str} in {tile_id} in {round(upload_end_time - upload_start_time)} seconds: {uu.timestr()}",False, logger_worker)
 
     chunk_end_time = time.time()
     lu.print_and_log(f"  Total chunk processing for {bounds_str} in {round(chunk_end_time - chunk_start_time)} seconds: {uu.timestr()}",False, logger_worker)
-
-    uu.delete_s3_task_file(stage, bounds, is_large_run, logger_worker)
 
     return_message = f"Success for {bounds_str}: {uu.timestr()}"
     return (return_message,
@@ -660,7 +653,6 @@ def main(cluster_name, run_local=False, no_stats=False, no_log=False, no_upload=
     # for i, chunk_batch in enumerate(chunk_batches[start_batch:], start=start_batch):
     for i, chunk_batch in enumerate(chunk_batches):
         main_logger.info(f"Processing batch {i+1}/{len(chunk_batches)} ({len(chunk_batch)} chunks): {uu.timestr()}")
-        uu.create_s3_task_files(stage, chunk_batch)
 
         futures = []
         for chunk in chunk_batch:

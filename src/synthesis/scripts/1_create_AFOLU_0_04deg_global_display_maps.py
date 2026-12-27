@@ -1,5 +1,5 @@
 """
-Creates 4x4km (0.04-degree) display maps for LULUCF and (placeholder) AFOLU sectors.
+Creates 4x4km (0.04-degree) goetifs and display maps (jpegs) for LULUCF and (placeholder) AFOLU.
 
 Inputs:
 - An input_date (YYYYMMDD) for the summative LULUCF maps, used to construct S3 paths for
@@ -24,11 +24,13 @@ Inputs:
 - Regional map arguments
 
 Vegetation net flux and gross emissions: mean of all annual rasters in cn.interval_end_years_annual, inferred from the latest year path supplied on command line
-Organic soil: each 0.01°×0.01° interval raster is resampled (sum) to 0.04° WGS84 on the veg net grid, then drained+burned are summed per interval, then a weighted average is taken across cn.organic_soil_year_intervals (weight = years per interval), then the result is reprojected to Robinson once.  Paths are inferred from the latest-interval paths supplied on the command line.
+Organic soil: each 0.01°×0.01° interval raster is resampled (sum) to 0.04° WGS84 on the veg net grid, then drained+burned are summed per interval,
+then a weighted average is taken across cn.organic_soil_year_intervals (weight = years per interval), then the result is reprojected to Robinson once.
+Paths are inferred from the latest interval paths supplied on the command line.
 
 Maps produced:
-  Part 1 — Net and gross emis and removals LULUCF fluxes (annual average from pre-made S3 geotifs)
-  Part 2 — Three-panel LULUCF: gross emissions | gross removals | net flux (from parts 1 and 2 above)
+  Part 1 — Individual maps of net and gross emissions and removals for LULUCF (uses annual average from pre-made S3 geotifs)
+  Part 2 — Three-panel LULUCF: gross emissions | gross removals | net flux (from part 1)
   Part 3 — Four-panel LULUCF components: average annual veg net | mineral soil net change | organic soil gross emis | LULUCF net
   Part 4 — Percentage contribution to average annual LULUCF gross emissions from vegetation, organic soil, and mineral soil
 
@@ -42,7 +44,7 @@ Made with Claude session 'Sector-level display maps refactor'
 Run from /mnt/c/GIS/git/AFOLU_GHG_flux_model
 
 LULUCF global (all four parts):
-python -m src.synthesis.scripts.3_create_sector_level_0_04deg_global_display_maps \
+python -m src.synthesis.scripts.1_create_AFOLU_0_04deg_global_display_maps \
 -ld 20260614 \
 -pq /mnt/c/GIS/AFOLU_flux_model/LULUCF/zonal_statistics/LULUCF_v1_0_0__veg_v1_0_5__minsoil_v1_0_1__orgsoil_v1_0_1/LULUCF__v1_0_0__for_figures__wide__20260617.parquet \
 -veg_net s3://gfw2-data/climate/AFOLU_flux_model/LULUCF/outputs_vegetation/version_1_0_5__standard__global/net_flux__all_C_pools__all_gases__MgCO2e/annual_intervals/2024/_0_04deg_yr/global/20260130/net_flux__all_C_pools__all_gases__MgCO2e_0_04deg_yr_v1_0_5_2024_global.tif \
@@ -50,12 +52,21 @@ python -m src.synthesis.scripts.3_create_sector_level_0_04deg_global_display_map
 -osb s3://gfw2-data/climate/AFOLU_flux_model/organic_soils/outputs/version_1_0_1/0_01deg_output_aggregation/burned_total_Mg_CO2e_pixel_yr/ogh_mixed_f1_f15_f2_20260513/2021_2024/0_01deg_global__burned_total_Mg_CO2e_pixel_yr_2021_2024.tif \
 -ms_net s3://gfw2-data/climate/AFOLU_flux_model/LULUCF/outputs_soil_organic_carbon/version_1_0_1__standard__global/SOC_net__mineral_soil_extent__0-30cm_MgCO2/2020/_0_04deg_yr/global/20260611/SOC_net__mineral_soil_extent__0-30cm_MgCO2_0_04deg_yr_v1_0_1_2020_global.tif \
 -veg_emis s3://gfw2-data/climate/AFOLU_flux_model/LULUCF/outputs_vegetation/version_1_0_5__standard__global/gross_emissions__all_C_pools__all_gases__MgCO2e/annual_intervals/2024/_0_04deg_yr/global/20260130/gross_emissions__all_C_pools__all_gases__MgCO2e_0_04deg_yr_v1_0_5_2024_global.tif \
--ms_loss s3://gfw2-data/climate/AFOLU_flux_model/LULUCF/outputs_soil_organic_carbon/version_1_0_1__standard__global/SOC_loss__mineral_soil_extent__0-30cm_MgCO2/2020/_0_04deg_yr/global/20260611/SOC_loss__mineral_soil_extent__0-30cm_MgCO2_0_04deg_yr_v1_0_1_2020_global.tif
+-ms_loss s3://gfw2-data/climate/AFOLU_flux_model/LULUCF/outputs_soil_organic_carbon/version_1_0_1__standard__global/SOC_loss__mineral_soil_extent__0-30cm_MgCO2/2020/_0_04deg_yr/global/20260611/SOC_loss__mineral_soil_extent__0-30cm_MgCO2_0_04deg_yr_v1_0_1_2020_global.tif \
+-cl s3://gfw2-data/climate/AFOLU_flux_model/cropland_emissions/processed/Cornell_v20250828/year_2020/global_COG/all_sources/Global_grid_cropland_emissions_total_amount_CO2eq_all_crops_without_peat_burn_kg_CO2__20260803_COG.tif \
+-ls s3://gfw2-data/climate/AFOLU_flux_model/livestock_emissions/raw__from_Cornell/20260914/Total_GHG_kg_CO2e_yr_Livestock_ALL.tif
 
-Example — Central Africa zoom (Parts 1-3 only, no component data-- and no flux annotation):
-python -m src.synthesis.scripts.3_create_sector_level_0_04deg_global_display_maps
+Regional examples:
+python -m src.synthesis.scripts.1_create_AFOLU_0_04deg_global_display_maps
   [all the above arguments] \
-  --center_latitude 0 --center_longitude 20 --lat_height 20 -bbd central_Africa
+  --center_latitude 0 --center_longitude 20 --lat_height 20 --cbar_left_fig_frac 0.18 -bbd central_Africa
+  OR
+  --center_latitude 55 --center_longitude 30 --lat_height 40 --cbar_left_fig_frac 0.20 -bbd Europe
+
+#TODO LULUCF gross emis and net flux maps in three-panel figure use all GHG but say CO2 only because I couldn't get CO2-only LULUCF working for NCC submission with v1.0.5 vegetation data.
+# Need to switch the emis and net map inputs to use CO2 only once I have those LULUCF outputs.
+# Likewise, the emissions percent contribution maps are using all gas emissions but need to switch to CO2-only once I have that.
+# LULUCF CO2-only emissions and net flux code is partially added to the script but commented out because I don't have the necessary input data to run it.
 """
 
 import argparse
@@ -87,7 +98,17 @@ mpl.rcParams.update({
 
 # ── Raster helpers ──────────────────────────────────────────────────────────────
 
-def reproject_to_robinson(path, local_folder, logger, reference_path=None, prefix='', out_label=None):
+def _read_full(p):
+    with rasterio.open(p) as src:
+        return src.read(1).astype('float32')
+
+def read_wgs84(path):
+    """Read a raster (S3 or local), masking nodata to 0. Safe for files with any nodata value."""
+    with rasterio.open(path) as src:
+        data = src.read(1).astype('float32')
+        return np.where(src.dataset_mask() == 0, 0.0, data)
+
+def reproject_to_robinson(path, local_folder, logger, reference_path=None, prefix='', out_label=None, nodata=0):
     """Reproject a WGS84 geotif to Robinson projection. Skips if already done.
 
     Uses calculate_default_transform to derive the Robinson pixel grid from the
@@ -124,7 +145,7 @@ def reproject_to_robinson(path, local_folder, logger, reference_path=None, prefi
                 'transform': dst_transform,
                 'width': dst_width,
                 'height': dst_height,
-                'nodata': 0,
+                'nodata': nodata,
                 'compress': 'lzw',
             })
             with rasterio.open(path_reproj, 'w', **kwargs) as dst:
@@ -138,7 +159,7 @@ def reproject_to_robinson(path, local_folder, logger, reference_path=None, prefi
                         dst_crs=cn.Robinson_crs,
                         resampling=Resampling.nearest,
                         src_nodata=src_nodata,
-                        dst_nodata=0,
+                        dst_nodata=nodata,
                     )
     else:
         logger.info(f"  Reprojected raster already exists: {path_reproj}")
@@ -146,14 +167,16 @@ def reproject_to_robinson(path, local_folder, logger, reference_path=None, prefi
     return path_reproj
 
 
-def resample_to_0_04deg(path, reference_path, local_folder, logger, out_label=None):
-    """Resample a WGS84 raster to 0.04-degree resolution using sum aggregation.
+def resample_to_0_04deg(path, reference_path, local_folder, logger, out_label=None, src_nodata=None):
+    """Resample a WGS84 raster to 0.04-degree resolution using sum resampling.
 
     Uses the grid of reference_path as the output template — same CRS, transform,
     width, and height.  Designed for aggregating fine-resolution organic soil inputs
     (0.01°) onto the vegetation/mineral-soil grid (0.04°).
     Pass out_label to override the output filename stem (recommended to keep paths
     short enough for WSL's /mnt/c/ write limit).
+    Pass src_nodata to override the source file's declared nodata value — needed when
+    the file stores nodata as a data value (e.g. 0) without declaring it in metadata.
     Skips if output already exists.  Returns the output path.
     """
     filename = os.path.splitext(os.path.basename(path))[0]
@@ -169,6 +192,7 @@ def resample_to_0_04deg(path, reference_path, local_folder, logger, out_label=No
             dst_height    = ref.height
             dst_crs       = ref.crs
         with rasterio.open(path) as src:
+            effective_src_nodata = src_nodata if src_nodata is not None else src.nodata
             kwargs = src.meta.copy()
             kwargs.update({
                 'crs': dst_crs,
@@ -188,7 +212,7 @@ def resample_to_0_04deg(path, reference_path, local_folder, logger, out_label=No
                         dst_transform=dst_transform,
                         dst_crs=dst_crs,
                         resampling=Resampling.sum,
-                        src_nodata=src.nodata,
+                        src_nodata=effective_src_nodata,
                         dst_nodata=0,
                     )
     else:
@@ -197,14 +221,36 @@ def resample_to_0_04deg(path, reference_path, local_folder, logger, out_label=No
     return path_out
 
 
-def save_array_as_geotif(data, reference_path, out_path, logger):
+def _fill_isolated_zero_cols(path, main_logger):
+    """Fill isolated columns of zero (NoData) pixels that have valid data on both sides.
+
+    Fixes the single-column vertical artifact produced by grid misalignment when
+    resampling coarse agriculture inputs to the finer 0.04° grid with dst_nodata=0.
+    This happens at around 0.149 deg W when cropland and livestock are resampled to 0.04 deg.
+    In-place edit of the file; skips if no such pixels are found.
+    """
+    with rasterio.open(path, 'r+') as ds:
+        data = ds.read(1).astype('float32')
+        left  = np.roll(data, 1,  axis=1)
+        right = np.roll(data, -1, axis=1)
+        gap = (data == 0) & (left != 0) & (right != 0)
+        gap[:, 0]  = False  # avoid wrap-around at array edges
+        gap[:, -1] = False
+        n = int(gap.sum())
+        if n > 0:
+            data[gap] = (left[gap] + right[gap]) / 2.0
+            ds.write(data, 1)
+            main_logger.info(f"  Gap-filled {n} isolated zero pixels in {os.path.basename(path)}")
+
+
+def save_array_as_geotif(data, reference_path, out_path, logger, nodata=0):
     """Write a float32 numpy array to a GeoTIF using spatial metadata from reference_path. Skips if already exists."""
     if os.path.exists(out_path):
         logger.info(f"  Average raster already exists: {out_path}")
         return
     with rasterio.open(reference_path) as ref:
         meta = ref.meta.copy()
-    meta.update({'dtype': 'float32', 'count': 1, 'nodata': 0, 'compress': 'lzw'})
+    meta.update({'dtype': 'float32', 'count': 1, 'nodata': nodata, 'compress': 'lzw'})
     with rasterio.open(out_path, 'w', **meta) as dst:
         dst.write(data.astype('float32'), 1)
     logger.info(f"  Saved: {out_path}")
@@ -239,7 +285,7 @@ def build_lulucf_s3_path(pattern, lulucf_date, model_type='standard', model_path
     Mirrors the path construction in 2_create_LULUCF_global_0_04x0_04deg.py /
     universal_utilities.mosaic_tiles_to_global.
     """
-    avg_year = f"avg_{cn.interval_end_years_annual[0]}_{cn.interval_end_years_annual[-1]}"
+    avg_year = f"avg_{cn.veg_outputs_years[0]}_{cn.veg_outputs_years[-1]}"
     lulucf_run = (
         cn.LULUCF_full_version_underscore
         .replace("MODEL_TYPE", model_type)
@@ -350,7 +396,7 @@ def _round_limits_to_kt(lower_lim, upper_lim):
 def render_divergent_map(data, raster_extent, bounding_box_proj, country_shapefile,
                           net_colors_rgb, title_text, veg_analysis_years,
                           non_pres_folder, pres_folder, jpeg_name, slide_text, logger,
-                          percentile_multipliers=None, bottom_annotation=None):
+                          percentile_multipliers=None, bottom_annotation=None, cbar_left_fig_frac=None):
     """Full pipeline for a divergent (net flux) map: percentiles → colormap → figure → legend → save.
 
     Returns the non-presentation JPEG path.
@@ -400,10 +446,11 @@ def render_divergent_map(data, raster_extent, bounding_box_proj, country_shapefi
                 ha='center', va='bottom', fontsize=cn.legend_fontsize * 1, color='black')
 
     mu.create_divergent_legend_asymmetric(
-        fig, rounded_lower, rounded_upper, title_text, tick_labels,
+        fig, ax, rounded_lower, rounded_upper, title_text, tick_labels,
         veg_analysis_years, net_colors_rgb, percentiles, percentile_0, logger,
         colorbar_height_multiplier=1.8, add_intermediate_ticks=True,
         show_direction_arrows=True, colorbar_left_offset=0.02,
+        cbar_left_fig_frac=cbar_left_fig_frac if cbar_left_fig_frac is not None else (0.20 if bounding_box_proj is not None else None),
     )
     mu.remove_ticks(ax)
 
@@ -416,7 +463,7 @@ def render_divergent_map(data, raster_extent, bounding_box_proj, country_shapefi
 def render_unidirectional_map(data, raster_extent, bounding_box_proj, country_shapefile,
                                colors_rgb, percentiles_cfg, title_text,
                                non_pres_folder, pres_folder, jpeg_name, slide_text, logger,
-                               mask_positive=True, bottom_annotation=None):
+                               mask_positive=True, bottom_annotation=None, cbar_left_fig_frac=None):
     """Full pipeline for a unidirectional (emissions or removals) map.
 
     mask_positive=True  → show only positive values (emissions, masks <= 0).
@@ -457,10 +504,11 @@ def render_unidirectional_map(data, raster_extent, bounding_box_proj, country_sh
                 ha='center', va='bottom', fontsize=cn.legend_fontsize * 1, color='black')
 
     mu.create_unidirection_legend(
-        fig, img, lower_lim, upper_lim, title_text, tick_labels,
+        fig, ax, img, lower_lim, upper_lim, title_text, tick_labels,
         'avg', colors_rgb, percentiles_cfg, logger,
         colorbar_height_multiplier=1.8, add_intermediate_ticks=True,
         label_divisor=1e3, colorbar_left_offset=0.00,
+        cbar_left_fig_frac=cbar_left_fig_frac if cbar_left_fig_frac is not None else (0.20 if bounding_box_proj is not None else None),
     )
     mu.remove_ticks(ax)
 
@@ -472,7 +520,8 @@ def render_unidirectional_map(data, raster_extent, bounding_box_proj, country_sh
 
 def render_percentage_map(data, raster_extent, bounding_box_proj, country_shapefile,
                            colors_rgb, percentiles_cfg, title_text,
-                           non_pres_folder, pres_folder, jpeg_name, slide_text, logger):
+                           non_pres_folder, pres_folder, jpeg_name, slide_text, logger,
+                           cbar_left_fig_frac=None):
     """Full pipeline for a percentage (0–100%) contribution map.
 
     Always anchors the colormap at 0% and masks non-positive pixels.
@@ -487,7 +536,7 @@ def render_percentage_map(data, raster_extent, bounding_box_proj, country_shapef
         list(zip(np.linspace(0, 1, len(percentiles_cfg)), colors_mpl)),
     )
     norm = Normalize(vmin=0, vmax=upper_lim)
-    masked = np.ma.masked_where(data <= 0, data)
+    masked = np.ma.masked_where(~np.isfinite(data) | (data < 0), data)
     rounded_upper = math.floor(upper_lim)
     tick_labels = ['0%', f'> {rounded_upper}%']
 
@@ -502,10 +551,11 @@ def render_percentage_map(data, raster_extent, bounding_box_proj, country_shapef
         ax.set_ylim(extent[2], extent[3])
 
     mu.create_unidirection_legend(
-        fig, img, 0, upper_lim, title_text, tick_labels,
+        fig, ax, img, 0, upper_lim, title_text, tick_labels,
         'avg', colors_rgb, percentiles_cfg, logger,
         colorbar_height_multiplier=1.8, add_intermediate_ticks=True,
         label_divisor=1, colorbar_left_offset=0.00,
+        cbar_left_fig_frac=cbar_left_fig_frac if cbar_left_fig_frac is not None else (0.20 if bounding_box_proj is not None else None),
     )
     mu.remove_ticks(ax)
 
@@ -531,7 +581,8 @@ def map_LULUCF_maps(lulucf_input_date,
                     veg_net_geotif=None,
                     organic_soil_drained_s3=None, organic_soil_burned_s3=None, mineral_soil_net_s3=None,
                     veg_emis_geotif=None, mineral_soil_loss_s3=None,
-                    cropland_geotif_s3=None, livestock_geotif_s3=None):
+                    cropland_geotif_s3=None, livestock_geotif_s3=None,
+                    cbar_left_fig_frac=None):
 
     start_time = time.time()
 
@@ -563,28 +614,50 @@ def map_LULUCF_maps(lulucf_input_date,
             main_logger.info("Skipping flux annotations: map is not global.")
 
     # Builds LULUCF S3 paths
-    lulucf_net_s3 = build_lulucf_s3_path(
+    lulucf_net_all_gases_s3 = build_lulucf_s3_path(
         cn.net_flux_all_C_pools_all_gases_LULUCF_pattern, lulucf_input_date, model_type, model_path_description,
     )
-    lulucf_emis_s3 = build_lulucf_s3_path(
+    lulucf_emis_all_gases_s3 = build_lulucf_s3_path(
         cn.gross_emis_all_C_pools_all_gases_LULUCF_pattern, lulucf_input_date, model_type, model_path_description,
     )
     lulucf_remv_s3 = build_lulucf_s3_path(
         cn.gross_removals_all_C_pools_LULUCF_pattern, lulucf_input_date, model_type, model_path_description,
     )
-    main_logger.info(f"LULUCF S3 paths:\n  net:  {lulucf_net_s3}\n  emis: {lulucf_emis_s3}\n  remv: {lulucf_remv_s3}")
+    # lulucf_emis_CO2_s3 = build_lulucf_s3_path(
+    #     cn.gross_emis_all_C_pools_CO2_only_LULUCF_pattern, lulucf_input_date, model_type, model_path_description,
+    # )
+    # lulucf_net_CO2_s3 = build_lulucf_s3_path(
+    #     cn.net_flux_all_C_pools_CO2_only_LULUCF_pattern, lulucf_input_date, model_type, model_path_description,
+    # )
+    main_logger.info(f"LULUCF S3 paths:\n  net all gases:  {lulucf_net_all_gases_s3}\n  emis all gases: {lulucf_emis_all_gases_s3}\n  remv: {lulucf_remv_s3}"
+                     # f"\n  emis CO2: {lulucf_emis_CO2_s3}\n  net CO2:  {lulucf_net_CO2_s3}"
+                     )
 
-    main_logger.info("\nReprojecting LULUCF summative maps to Robinson")
-    lulucf_net_reproj = reproject_to_robinson(lulucf_net_s3, reproj_folder, main_logger)
-    lulucf_emis_reproj = reproject_to_robinson(lulucf_emis_s3, reproj_folder, main_logger)
-    lulucf_remv_reproj = reproject_to_robinson(lulucf_remv_s3, reproj_folder, main_logger)
+    main_logger.info("\nSaving LULUCF summative maps locally (WGS84) and reprojecting to Robinson")
+    lulucf_net_all_gases_wgs84_path         = os.path.join(reproj_folder, os.path.basename(lulucf_net_all_gases_s3))
+    lulucf_emis_all_gases_wgs84_path        = os.path.join(reproj_folder, os.path.basename(lulucf_emis_all_gases_s3))
+    lulucf_remv_wgs84_path                  = os.path.join(reproj_folder, os.path.basename(lulucf_remv_s3))
+    # lulucf_emis_CO2_wgs84_path              = os.path.join(reproj_folder, os.path.basename(lulucf_emis_CO2_s3))
+    # lulucf_net_CO2_wgs84_path               = os.path.join(reproj_folder, os.path.basename(lulucf_net_CO2_s3))
+    save_array_as_geotif(read_wgs84(lulucf_net_all_gases_s3),      lulucf_net_all_gases_s3,      lulucf_net_all_gases_wgs84_path,      main_logger)
+    save_array_as_geotif(read_wgs84(lulucf_emis_all_gases_s3),     lulucf_emis_all_gases_s3,     lulucf_emis_all_gases_wgs84_path,     main_logger)
+    save_array_as_geotif(read_wgs84(lulucf_remv_s3),     lulucf_remv_s3,     lulucf_remv_wgs84_path,     main_logger)
+    # save_array_as_geotif(read_wgs84(lulucf_emis_CO2_s3), lulucf_emis_CO2_s3, lulucf_emis_CO2_wgs84_path, main_logger)
+    # save_array_as_geotif(read_wgs84(lulucf_net_CO2_s3),  lulucf_net_CO2_s3,  lulucf_net_CO2_wgs84_path,  main_logger)
+    lulucf_net_all_gases_reproj         = reproject_to_robinson(lulucf_net_all_gases_wgs84_path,      reproj_folder, main_logger)
+    lulucf_emis_all_gases_reproj        = reproject_to_robinson(lulucf_emis_all_gases_wgs84_path,     reproj_folder, main_logger)
+    lulucf_remv_reproj                  = reproject_to_robinson(lulucf_remv_wgs84_path,     reproj_folder, main_logger)
+    # lulucf_emis_CO2_reproj              = reproject_to_robinson(lulucf_emis_CO2_wgs84_path, reproj_folder, main_logger)
+    # lulucf_net_CO2_reproj               = reproject_to_robinson(lulucf_net_CO2_wgs84_path,  reproj_folder, main_logger)
 
     # Read LULUCF summative maps; derive raster_extent from LULUCF net
     main_logger.info(f"Reading average annual LULUCF gross and net maps")
-    data_lulucf_net,  _ = read_raster_clipped(lulucf_net_reproj, bounding_box_proj)
-    data_lulucf_emis, _ = read_raster_clipped(lulucf_emis_reproj, bounding_box_proj)
-    data_lulucf_remv, _ = read_raster_clipped(lulucf_remv_reproj, bounding_box_proj)
-    _, raster_extent = read_raster_clipped(lulucf_net_reproj, bounding_box_proj)
+    data_lulucf_net_all_gases,      _ = read_raster_clipped(lulucf_net_all_gases_reproj,      bounding_box_proj)
+    data_lulucf_emis_all_gases,     _ = read_raster_clipped(lulucf_emis_all_gases_reproj,     bounding_box_proj)
+    data_lulucf_remv,               _ = read_raster_clipped(lulucf_remv_reproj,     bounding_box_proj)
+    # data_lulucf_emis_CO2,           _ = read_raster_clipped(lulucf_emis_CO2_reproj, bounding_box_proj)
+    # data_lulucf_net_CO2,            _ = read_raster_clipped(lulucf_net_CO2_reproj,  bounding_box_proj)
+    _, raster_extent = read_raster_clipped(lulucf_net_all_gases_reproj, bounding_box_proj)
     main_logger.info(f"Raster extent (from LULUCF net): {raster_extent}")
 
     # Net flux component reprojection, reading, and Part 3 require all four Part 3 inputs (component net fluxes)
@@ -592,18 +665,29 @@ def map_LULUCF_maps(lulucf_input_date,
     if has_net_component_inputs:
 
         ### Vegetation
-        # Vegetation net: reproject all years
-        veg_net_year_paths = _infer_veg_year_paths(veg_net_geotif, cn.interval_end_years_annual)
-        main_logger.info(f"\nReprojecting net vegetation ({len(veg_net_year_paths)} years) to Robinson")
-        veg_net_reprojected = [reproject_to_robinson(p, reproj_folder, main_logger, prefix='veg_') for p in veg_net_year_paths]
-        veg_net_reproj_ref_grid = veg_net_reprojected[-1]  # reference grid for organic soil reprojection
+        # Vegetation net: average all years in WGS84, reproject the average once
+        veg_net_avg_wgs84_path = os.path.join(
+            reproj_folder,
+            f"{cn.net_flux_all_C_pools_all_gases_pattern}{cn.flux_aggreg_pixel_meaning}_v{cn.veg_model_version_underscore}_{cn.veg_year_range_str}_avg_global.tif",
+        )
+        if not os.path.exists(veg_net_avg_wgs84_path):
+            veg_net_year_paths = _infer_veg_year_paths(veg_net_geotif, cn.veg_outputs_years)
+            main_logger.info(f"\nAveraging net vegetation ({len(veg_net_year_paths)} years) in WGS84")
+            data_veg_net_avg_wgs84 = np.mean(
+                np.stack([read_wgs84(p) for p in veg_net_year_paths]), axis=0
+            ).astype('float32')
+            main_logger.info(f"Vegetation net flux: averaged {len(veg_net_year_paths)} annual rasters in WGS84")
+            save_array_as_geotif(data_veg_net_avg_wgs84, veg_net_geotif, veg_net_avg_wgs84_path, main_logger)
+        else:
+            main_logger.info(f"\nVegetation net WGS84 average already exists, skipping averaging: {veg_net_avg_wgs84_path}")
 
-        # Read and average vegetation net flux rasters
-        veg_net_arrays = [read_raster_clipped(p, bounding_box_proj)[0] for p in veg_net_reprojected]
-        data_veg_net_avg = np.mean(np.stack(veg_net_arrays), axis=0)
-        main_logger.info(f"Vegetation net flux: averaged {len(veg_net_arrays)} annual rasters")
-        veg_net_avg_path = f"{reproj_folder}veg_{cn.net_flux_all_C_pools_all_gases_pattern}_v{cn.flux_aggreg_pixel_meaning}{cn.veg_model_version_underscore}_{cn.year_range_str}_avg_global_reproj.tif"
-        save_array_as_geotif(data_veg_net_avg, veg_net_reprojected[-1], veg_net_avg_path, main_logger)
+        main_logger.info("Reprojecting averaged vegetation net flux WGS84→Robinson")
+        veg_net_avg_reproj_path = reproject_to_robinson(
+            veg_net_avg_wgs84_path, reproj_folder, main_logger,
+            out_label=f"{cn.net_flux_all_C_pools_all_gases_pattern}{cn.flux_aggreg_pixel_meaning}_v{cn.veg_model_version_underscore}_{cn.veg_year_range_str}_avg_global",
+        )
+        veg_net_reproj_ref_grid = veg_net_avg_reproj_path  # reference grid for organic soil reprojection
+        data_veg_net_avg, _ = read_raster_clipped(veg_net_avg_reproj_path, bounding_box_proj)
 
 
         ### Mineral soil
@@ -634,9 +718,6 @@ def map_LULUCF_maps(lulucf_input_date,
 
         main_logger.info(f"Organic soil: averaging {len(cn.organic_soil_year_intervals)} intervals in WGS84")
         org_weights = [_interval_weight(ivl) for ivl in cn.organic_soil_year_intervals]
-        def _read_full(p):
-            with rasterio.open(p) as src:
-                return src.read(1).astype('float32')
 
         # Year-weighted annual average emissions from organic soil, 0.04x0.04 deg resolution WGS84 (drained + burned)
         drained_arrays = [_read_full(p) for p in drained_0_04deg]
@@ -660,9 +741,35 @@ def map_LULUCF_maps(lulucf_input_date,
         org_soil_reproj_path = reproject_to_robinson(
             org_soil_avg_wgs84_path, reproj_folder, main_logger,
             reference_path=veg_net_reproj_ref_grid,
-            out_label=f"org_soil_avg_{org_start}_{org_end}",
         )
         data_org_soil, _ = read_raster_clipped(org_soil_reproj_path, bounding_box_proj)
+
+
+        ### Combined soil (organic emissions + net mineral)
+        main_logger.info("\nCreating combined soil (organic + net mineral) geotifs")
+
+        with rasterio.open(mineral_soil_net_s3) as src:
+            _raw = src.read(1).astype('float32')
+            data_min_soil_wgs84 = np.where(src.dataset_mask() == 0, 0.0, _raw)   # Need to do this to handle NoData values; otherwise, I try summing NoData and values
+        min_soil_net_wgs84_path = os.path.join(
+            reproj_folder,
+            f"{os.path.splitext(os.path.basename(mineral_soil_net_s3))[0]}_nodata_masked.tif",
+        )
+        save_array_as_geotif(data_min_soil_wgs84, mineral_soil_net_s3, min_soil_net_wgs84_path, main_logger)
+        data_combined_soil_wgs84 = (data_org_soil_wgs84 + data_min_soil_wgs84).astype('float32')
+        combined_soil_wgs84_path = os.path.join(
+            reproj_folder,
+            f"soil_combined__MgCO2e_{cn.flux_aggreg_pixel_meaning}__{org_start}_{org_end}_avg_global_0_04deg.tif",
+        )
+        save_array_as_geotif(data_combined_soil_wgs84, drained_0_04deg[-1], combined_soil_wgs84_path, main_logger)
+
+        main_logger.info("Reprojecting combined soil WGS84→Robinson")
+        combined_soil_reproj_path = reproject_to_robinson(
+            combined_soil_wgs84_path, reproj_folder, main_logger,
+            reference_path=veg_net_reproj_ref_grid,
+        )
+        data_combined_soil, _ = read_raster_clipped(combined_soil_reproj_path, bounding_box_proj)
+
 
         # Version strings for file naming and slide text
         file_version_str = (f"{cn.veg_model_version_underscore}__organic_soil_v{cn.organic_soil_model_version_underscore}"
@@ -678,104 +785,265 @@ def map_LULUCF_maps(lulucf_input_date,
     has_gross_component_inputs = all([veg_emis_geotif, organic_soil_drained_s3, organic_soil_burned_s3, mineral_soil_loss_s3])
     if has_gross_component_inputs:
 
-        veg_emis_year_paths = _infer_veg_year_paths(veg_emis_geotif, cn.interval_end_years_annual)
-        main_logger.info(f"\nReprojecting vegetation gross emissions ({len(veg_emis_year_paths)} years) to Robinson")
-        veg_emis_reprojected = [reproject_to_robinson(p, reproj_folder, main_logger, prefix='veg_') for p in veg_emis_year_paths]
+        # Vegetation gross emissions: average all years in WGS84, reproject the average once
+        veg_emis_avg_wgs84_path = os.path.join(
+            reproj_folder,
+            f"{cn.gross_emis_all_C_pools_all_gases_pattern}{cn.flux_aggreg_pixel_meaning}_v{cn.veg_model_version_underscore}_{cn.veg_year_range_str}_avg.tif",
+        )
+        if not os.path.exists(veg_emis_avg_wgs84_path):
+            veg_emis_year_paths = _infer_veg_year_paths(veg_emis_geotif, cn.veg_outputs_years)
+            main_logger.info(f"\nAveraging vegetation gross emissions ({len(veg_emis_year_paths)} years) in WGS84")
+            data_veg_emis_avg_wgs84 = np.mean(
+                np.stack([read_wgs84(p) for p in veg_emis_year_paths]), axis=0
+            ).astype('float32')
+            main_logger.info(f"Vegetation gross emissions: averaged {len(veg_emis_year_paths)} annual rasters in WGS84")
+            save_array_as_geotif(data_veg_emis_avg_wgs84, veg_emis_geotif, veg_emis_avg_wgs84_path, main_logger)
+        else:
+            main_logger.info(f"\nVegetation gross emissions WGS84 average already exists, skipping averaging: {veg_emis_avg_wgs84_path}")
+            data_veg_emis_avg_wgs84 = _read_full(veg_emis_avg_wgs84_path)
+
+        main_logger.info("Reprojecting averaged vegetation gross emissions WGS84→Robinson")
+        veg_emis_avg_reproj_path = reproject_to_robinson(
+            veg_emis_avg_wgs84_path, reproj_folder, main_logger,
+            out_label=f"{cn.gross_emis_all_C_pools_all_gases_pattern}{cn.flux_aggreg_pixel_meaning}_v{cn.veg_model_version_underscore}_{cn.veg_year_range_str}_avg",
+        )
+        data_veg_emis_avg, _ = read_raster_clipped(veg_emis_avg_reproj_path, bounding_box_proj)
+
+        # Percentage contributions: compute in WGS84, save WGS84 geotifs, reproject each to Robinson
+        # data_org_soil_wgs84 is computed in has_net_component_inputs (requires same organic soil args)
+        main_logger.info("\nComputing gross emissions percentage contributions in WGS84")
+        data_lulucf_emis_wgs84 = _read_full(lulucf_emis_all_gases_wgs84_path)
+        data_min_soil_loss_wgs84 = read_wgs84(mineral_soil_loss_s3)
+        # Use NaN as nodata for pct files: 0% is a valid value (source has no emissions but LULUCF does),
+        # so 0 cannot serve as the nodata sentinel. NaN marks pixels where LULUCF has no emissions.
+        with np.errstate(divide='ignore', invalid='ignore'):
+            pct_veg_emis_wgs84 = np.where(data_lulucf_emis_wgs84 > 0, data_veg_emis_avg_wgs84 / data_lulucf_emis_wgs84 * 100, np.nan).astype('float32')
+            pct_org_soil_wgs84 = np.where(data_lulucf_emis_wgs84 > 0, data_org_soil_wgs84      / data_lulucf_emis_wgs84 * 100, np.nan).astype('float32')
+            pct_min_loss_wgs84 = np.where(data_lulucf_emis_wgs84 > 0, data_min_soil_loss_wgs84 / data_lulucf_emis_wgs84 * 100, np.nan).astype('float32')
+
+        pct_veg_wgs84_path = os.path.join(reproj_folder, f"pct_veg_gross_emis_of_LULUCF_gross_emis__{file_version_str}_wgs84.tif")
+        pct_org_wgs84_path = os.path.join(reproj_folder, f"pct_org_soil_emis_of_LULUCF_gross_emis__{file_version_str}_wgs84.tif")
+        pct_min_wgs84_path = os.path.join(reproj_folder, f"pct_min_soil_loss_of_LULUCF_gross_emis__{file_version_str}_wgs84.tif")
+        save_array_as_geotif(pct_veg_emis_wgs84, veg_emis_geotif, pct_veg_wgs84_path, main_logger, nodata=np.nan)
+        save_array_as_geotif(pct_org_soil_wgs84, veg_emis_geotif, pct_org_wgs84_path, main_logger, nodata=np.nan)
+        save_array_as_geotif(pct_min_loss_wgs84, veg_emis_geotif, pct_min_wgs84_path, main_logger, nodata=np.nan)
+
+        min_soil_loss_wgs84_path = os.path.join(
+            reproj_folder,
+            f"{os.path.splitext(os.path.basename(mineral_soil_loss_s3))[0]}_nodata_masked.tif",
+        )
+        save_array_as_geotif(data_min_soil_loss_wgs84, mineral_soil_loss_s3, min_soil_loss_wgs84_path, main_logger)
 
         main_logger.info("\nReprojecting gross mineral soil loss to Robinson")
-        mineral_soil_loss_reproj = reproject_to_robinson(mineral_soil_loss_s3, reproj_folder, main_logger)
+        reproject_to_robinson(mineral_soil_loss_s3, reproj_folder, main_logger)
 
-        veg_emis_arrays = [read_raster_clipped(p, bounding_box_proj)[0] for p in veg_emis_reprojected]
-        data_veg_emis_avg = np.mean(np.stack(veg_emis_arrays), axis=0)
-        main_logger.info(f"Vegetation gross emissions: averaged {len(veg_emis_arrays)} annual rasters")
-        veg_emis_avg_path = f"{reproj_folder}veg_{cn.gross_emis_all_C_pools_all_gases_pattern}{cn.flux_aggreg_pixel_meaning}_v{cn.veg_model_version_underscore}_{cn.year_range_str}_avg_reproj.tif"
-        save_array_as_geotif(data_veg_emis_avg, veg_emis_reprojected[-1], veg_emis_avg_path, main_logger)
-        data_min_soil_loss, _ = read_raster_clipped(mineral_soil_loss_reproj, bounding_box_proj)
+        main_logger.info("Reprojecting percentage geotifs WGS84→Robinson")
+        pct_veg_reproj_path = reproject_to_robinson(pct_veg_wgs84_path, reproj_folder, main_logger,
+            reference_path=veg_net_reproj_ref_grid, out_label=f"pct_veg_gross_emis_of_LULUCF_gross_emis__{file_version_str}", nodata=np.nan)
+        pct_org_reproj_path = reproject_to_robinson(pct_org_wgs84_path, reproj_folder, main_logger,
+            reference_path=veg_net_reproj_ref_grid, out_label=f"pct_org_soil_emis_of_LULUCF_gross_emis__{file_version_str}", nodata=np.nan)
+        pct_min_reproj_path = reproject_to_robinson(pct_min_wgs84_path, reproj_folder, main_logger,
+            reference_path=veg_net_reproj_ref_grid, out_label=f"pct_min_soil_loss_of_LULUCF_gross_emis__{file_version_str}", nodata=np.nan)
+
+    # Agriculture and AFOLU require both cropland and livestock
+    has_agriculture_inputs = all([cropland_geotif_s3, livestock_geotif_s3])
+    if has_agriculture_inputs:
+
+        ### Agriculture: resample 0.083333°→0.04° WGS84, convert kg→Mg, sum
+        main_logger.info("\nResampling cropland and livestock 0.083333°→0.04° WGS84")
+        cropland_kg_path  = resample_to_0_04deg(cropland_geotif_s3,  lulucf_net_all_gases_wgs84_path, reproj_folder, main_logger,
+                                                 out_label='cropland_emissions_all_crops_without_peat_burn_kg_CO2e_0_04deg',
+                                                 src_nodata=0)
+        _fill_isolated_zero_cols(cropland_kg_path, main_logger)  # To fill a single column of empty pixels due to poor alignment of original and new resolutions.
+        livestock_kg_path = resample_to_0_04deg(livestock_geotif_s3, lulucf_net_all_gases_wgs84_path, reproj_folder, main_logger,
+                                                 out_label='livestock_emissions_all_animals_kg_CO2e_0_04deg')
+        _fill_isolated_zero_cols(livestock_kg_path, main_logger)  # To fill a single column of empty pixels due to poor alignment of original and new resolutions.
+
+        main_logger.info("Converting cropland and livestock kg→Mg")
+        cropland_Mg_path  = convert_kg_to_Mg(cropland_kg_path,  main_logger)
+        livestock_Mg_path = convert_kg_to_Mg(livestock_kg_path, main_logger)
+
+        main_logger.info("Summing cropland + livestock → agriculture total in WGS84")
+        data_cropland_wgs84    = _read_full(cropland_Mg_path)
+        data_livestock_wgs84   = _read_full(livestock_Mg_path)
+        data_agriculture_wgs84 = (data_cropland_wgs84 + data_livestock_wgs84).astype('float32')
+        agriculture_wgs84_path = os.path.join(reproj_folder, 'agriculture_emis_MgCO2e_0_04deg.tif')
+        save_array_as_geotif(data_agriculture_wgs84, lulucf_net_all_gases_wgs84_path, agriculture_wgs84_path, main_logger)
+
+        main_logger.info("Reprojecting agriculture total WGS84→Robinson")
+        agriculture_reproj_path = reproject_to_robinson(agriculture_wgs84_path, reproj_folder, main_logger,
+                                                         reference_path=lulucf_net_all_gases_reproj)
+        data_agriculture, _ = read_raster_clipped(agriculture_reproj_path, bounding_box_proj)
+
+        ### AFOLU: LULUCF + agriculture, arithmetic in WGS84, reproject once each
+        main_logger.info("\nComputing AFOLU totals in WGS84")
+        data_afolu_net_wgs84  = (_read_full(lulucf_net_all_gases_wgs84_path)  + data_agriculture_wgs84).astype('float32')
+        data_afolu_emis_wgs84 = (_read_full(lulucf_emis_all_gases_wgs84_path) + data_agriculture_wgs84).astype('float32')
+        data_afolu_remv_wgs84 = _read_full(lulucf_remv_wgs84_path)
+
+        afolu_net_wgs84_path  = os.path.join(reproj_folder, 'AFOLU_net_flux_MgCO2e_0_04deg.tif')
+        afolu_emis_wgs84_path = os.path.join(reproj_folder, 'AFOLU_gross_emis_MgCO2e_0_04deg.tif')
+        afolu_remv_wgs84_path = os.path.join(reproj_folder, 'AFOLU_gross_remv_MgCO2_0_04deg.tif')
+        save_array_as_geotif(data_afolu_net_wgs84,  lulucf_net_all_gases_wgs84_path, afolu_net_wgs84_path,  main_logger)
+        save_array_as_geotif(data_afolu_emis_wgs84, lulucf_net_all_gases_wgs84_path, afolu_emis_wgs84_path, main_logger)
+        save_array_as_geotif(data_afolu_remv_wgs84, lulucf_net_all_gases_wgs84_path, afolu_remv_wgs84_path, main_logger)
+
+        main_logger.info("Reprojecting AFOLU totals WGS84→Robinson")
+        afolu_net_reproj_path  = reproject_to_robinson(afolu_net_wgs84_path,  reproj_folder, main_logger, reference_path=lulucf_net_all_gases_reproj)
+        afolu_emis_reproj_path = reproject_to_robinson(afolu_emis_wgs84_path, reproj_folder, main_logger, reference_path=lulucf_net_all_gases_reproj)
+        afolu_remv_reproj_path = reproject_to_robinson(afolu_remv_wgs84_path, reproj_folder, main_logger, reference_path=lulucf_net_all_gases_reproj)
+        data_afolu_net,  _ = read_raster_clipped(afolu_net_reproj_path,  bounding_box_proj)
+        data_afolu_emis, _ = read_raster_clipped(afolu_emis_reproj_path, bounding_box_proj)
+        data_afolu_remv, _ = read_raster_clipped(afolu_remv_reproj_path, bounding_box_proj)
 
     lulucf_slide_text_with_disclaimer = f"{lulucf_slide_text} \n {cn.legend_percentile_disclaimer}"
 
 
     ### Part 1: Net and gross LULUCF flux maps
 
-    main_logger.info("\n\n\n---Part 1: Mapping net and gross LULUCF flux")
+    main_logger.info("\n\n\n---Part 1: Mapping net and gross LULUCF flux (all gases)")
 
-    lulucf_emis_core = f"LULUCF_gross_emis__{file_version_str}__ktCO2e_yr"
+    lulucf_emis_core = f"LULUCF_gross_emis__all_gases__{file_version_str}__ktCO2e_yr"
     jpeg_path_lulucf_emis = render_unidirectional_map(
-        data_lulucf_emis, raster_extent, bounding_box_proj, country_shapefile,
+        data_lulucf_emis_all_gases, raster_extent, bounding_box_proj, country_shapefile,  #TODO For NCC submission, using all gases for CO2-only
         cn.emissions_colors_rgb, cn.emissions_percentiles,
-        title_text=f"Gross land-based emissions\n{cn.interval_end_years_annual[0]}-{cn.interval_end_years_annual[-1]}\nkt CO$_2$e yr$^{{-1}}$",
+        # title_text=f"Gross land use GHG emissions\n{cn.veg_outputs_years[0]}-{cn.veg_outputs_years[-1]}\nkt CO$_2$e yr$^{{-1}}$",
+        title_text=f"Gross land use CO$_2$ emissions\n{cn.veg_outputs_years[0]}-{cn.veg_outputs_years[-1]}\nkt CO$_2$ yr$^{{-1}}$",  #TODO Changing text to CO2 for NCC submission
         non_pres_folder=non_pres_folder, pres_folder=pres_folder,
         jpeg_name=jpeg_name(lulucf_emis_core, bounding_box_description),
         slide_text=lulucf_slide_text_with_disclaimer,
         logger=main_logger,
         mask_positive=True,
-        bottom_annotation=_flux_annotation(df_stats, 'LULUCF_gross_emissions__all_gases__MgCO2e_yr', 'Average gross emissions', uncertainty="2.6"),
+        # bottom_annotation=_flux_annotation(df_stats, 'LULUCF_gross_emissions__all_gases__MgCO2e_yr', 'Average gross emissions', uncertainty="3.3"),
+        bottom_annotation=f"Average gross emissions, 2016\u20132024:\n20 \u00b1 4.2 Gt CO$_2$ yr$^{{-1}}$",  #TODO Manually adjusting to use CO2-only value and uncertainty for NCC submission
+        cbar_left_fig_frac=cbar_left_fig_frac,
     )
 
-    lulucf_remv_core = f"LULUCF_gross_remv__{file_version_str}__ktCO2e_yr"
+    lulucf_remv_core = f"LULUCF_gross_remv__{file_version_str}__ktCO2_yr"
     jpeg_path_lulucf_remv = render_unidirectional_map(
         data_lulucf_remv, raster_extent, bounding_box_proj, country_shapefile,
         cn.removals_colors_rgb, cn.removals_percentiles,
-        title_text=f"Gross land-based removals\n{cn.interval_end_years_annual[0]}-{cn.interval_end_years_annual[-1]}\nkt CO$_2$ yr$^{{-1}}$",
+        title_text=f"Gross land use removals\n{cn.veg_outputs_years[0]}-{cn.veg_outputs_years[-1]}\nkt CO$_2$ yr$^{{-1}}$",
         non_pres_folder=non_pres_folder, pres_folder=pres_folder,
         jpeg_name=jpeg_name(lulucf_remv_core, bounding_box_description),
         slide_text=lulucf_slide_text_with_disclaimer,
         logger=main_logger,
         mask_positive=False,
-        bottom_annotation=_flux_annotation(df_stats, 'LULUCF_gross_removals__MgCO2_yr', 'Average gross removals', unit='Gt CO$_2$ yr$^{-1}$', uncertainty="3.1"),
+        bottom_annotation=_flux_annotation(df_stats, 'LULUCF_gross_removals__MgCO2_yr', 'Average gross removals', unit='Gt CO$_2$ yr$^{-1}$', uncertainty="10"),
+        cbar_left_fig_frac=cbar_left_fig_frac,
     )
 
-    lulucf_net_core = f"LULUCF_net_flux__{file_version_str}__ktCO2e_yr"
+    lulucf_net_core = f"LULUCF_net_flux__all_gases__{file_version_str}__ktCO2e_yr"
     jpeg_path_lulucf_net = render_divergent_map(
-        data_lulucf_net, raster_extent, bounding_box_proj, country_shapefile,
+        data_lulucf_net_all_gases, raster_extent, bounding_box_proj, country_shapefile, #TODO For NCC submission, using all gases for CO2-only
         net_colors_rgb,
-        title_text=f"Net land-based flux\n{cn.interval_end_years_annual[0]}-{cn.interval_end_years_annual[-1]}\nkt CO$_2$e yr$^{{-1}}$",
-        veg_analysis_years=cn.year_range_str,
+        # title_text=f"Net land use GHG flux\n{cn.veg_outputs_years[0]}-{cn.veg_outputs_years[-1]}\nkt CO$_2$e yr$^{{-1}}$",
+        title_text=f"Net land use CO$_2$ flux\n{cn.veg_outputs_years[0]}-{cn.veg_outputs_years[-1]}\nkt CO$_2$ yr$^{{-1}}$",  #TODO Changing text to CO2 for NCC submission
+        veg_analysis_years=cn.veg_year_range_str,
         non_pres_folder=non_pres_folder, pres_folder=pres_folder,
         jpeg_name=jpeg_name(lulucf_net_core, bounding_box_description),
         slide_text=lulucf_slide_text_with_disclaimer,
         logger=main_logger,
-        bottom_annotation=_flux_annotation(df_stats, 'LULUCF_net_flux__MgCO2e_yr', 'Average net flux', uncertainty="4.0"),
+        # bottom_annotation=_flux_annotation(df_stats, 'LULUCF_net_flux__MgCO2e_yr', 'Average net flux', uncertainty="11"),
+        bottom_annotation= f"Average net flux, 2016\u20132024:\n-4.2 \u00b1 11 Gt CO$_2$ yr$^{{-1}}$" #TODO Manually adjusting to use CO2-only value and uncertainty for NCC submission
+
+        # _flux_annotation(df_stats, 'LULUCF_net_flux__MgCO2e_yr', 'Average net flux', uncertainty="11"),
+        # f"{flux_description}, {year_min}\u2013{year_max}: \n{val:.2g}{unc_str} 'Gt CO$_2$e yr$^{-1}$'"
+        # cbar_left_fig_frac=cbar_left_fig_frac,
     )
 
     main_logger.info(f"Part 1 done in {round(time.time() - start_time)}s: {uu.timestr()}")
 
+    # ### Part 2: CO2-only LULUCF maps (gross emissions | net flux | three-panel)
+    #
+    # main_logger.info("\n\n\n---Part 2: CO2-only LULUCF maps")
+    #
+    # lulucf_emis_CO2_core = f"LULUCF_gross_emis__CO2_only__{file_version_str}__ktCO2_yr"
+    # jpeg_path_lulucf_emis_CO2 = render_unidirectional_map(
+    #     data_lulucf_emis_CO2, raster_extent, bounding_box_proj, country_shapefile,
+    #     cn.emissions_colors_rgb, cn.emissions_percentiles,
+    #     title_text=f"Gross land use CO$_2$ emissions\nCO$_2$ only\n{cn.veg_outputs_years[0]}-{cn.veg_outputs_years[-1]}\nkt CO$_2$ yr$^{{-1}}$",
+    #     non_pres_folder=non_pres_folder, pres_folder=pres_folder,
+    #     jpeg_name=jpeg_name(lulucf_emis_CO2_core, bounding_box_description),
+    #     slide_text=lulucf_slide_text_with_disclaimer,
+    #     logger=main_logger,
+    #     mask_positive=True,
+    #     bottom_annotation=_flux_annotation(df_stats, 'LULUCF_gross_emissions__CO2__MgCO2_yr', 'Average gross emissions',
+    #                                        unit='Gt CO$_2$ yr$^{-1}$'),
+    #     cbar_left_fig_frac=cbar_left_fig_frac,
+    # )
+    #
+    # lulucf_net_CO2_core = f"LULUCF_net_flux__CO2_only__{file_version_str}__ktCO2_yr"
+    # if df_stats is not None:
+    #     _net_CO2_Gt = (_global_avg_annual_Gt(df_stats, 'LULUCF_gross_emissions__CO2__MgCO2_yr')
+    #                    - _global_avg_annual_Gt(df_stats, 'LULUCF_gross_removals__MgCO2_yr'))
+    #     _year_min, _year_max = df_stats['year'].min(), df_stats['year'].max()
+    #     _net_CO2_annotation = (f"Average net flux, {_year_min}–{_year_max}: \n"
+    #                            f"{_net_CO2_Gt:.2g} Gt CO$_2$ yr$^{{-1}}$")
+    # else:
+    #     _net_CO2_annotation = None
+    # jpeg_path_lulucf_net_CO2 = render_divergent_map(
+    #     data_lulucf_net_CO2, raster_extent, bounding_box_proj, country_shapefile,
+    #     net_colors_rgb,
+    #     title_text=f"Net land use CO$_2$ flux\nCO$_2$ only\n{cn.veg_outputs_years[0]}-{cn.veg_outputs_years[-1]}\nkt CO$_2$ yr$^{{-1}}$",
+    #     veg_analysis_years=cn.veg_year_range_str,
+    #     non_pres_folder=non_pres_folder, pres_folder=pres_folder,
+    #     jpeg_name=jpeg_name(lulucf_net_CO2_core, bounding_box_description),
+    #     slide_text=lulucf_slide_text_with_disclaimer,
+    #     logger=main_logger,
+    #     bottom_annotation=_net_CO2_annotation,
+    #     cbar_left_fig_frac=cbar_left_fig_frac,
+    # )
+    #
+    # main_logger.info(f"Part 2 done in {round(time.time() - start_time)}s: {uu.timestr()}")
 
-    ### Part 2: Three-panel LULUCF map (gross emissions | gross removals | net flux)
 
-    main_logger.info("\n\n\n---Part 2: Three-panel LULUCF map")
+    ### Part 3: Three-panel LULUCF map (gross emissions | gross removals | net flux)
 
-    three_panel_core = f"LULUCF_three_panel__emis_remv_net__{file_version_str}__ktCO2e_yr"
+    main_logger.info("\n\n\n---Part 3: Three-panel LULUCF maps (all GHG and CO2-only)")
+
+    three_panel_core = f"LULUCF_three_panel__emis_remv_net__all_GHG__{file_version_str}__ktCO2e_yr"
     jpeg_path_three_panel = f"{non_pres_folder}/{jpeg_name(three_panel_core, bounding_box_description)}.jpeg"
     mu.create_three_panel_map(
         jpeg_path_three_panel,
         jpeg_path_lulucf_emis, jpeg_path_lulucf_remv, jpeg_path_lulucf_net,
         "", main_logger,
     )
-    main_logger.info(f"Part 2 done in {round(time.time() - start_time)}s: {uu.timestr()}")
 
-    ### Part 3: Four-panel LULUCF component map
+    # three_panel_CO2_core = f"LULUCF_three_panel__emis_remv_net__CO2_only__{file_version_str}__ktCO2_yr"
+    # jpeg_path_three_panel_CO2 = f"{non_pres_folder}/{jpeg_name(three_panel_CO2_core, bounding_box_description)}.jpeg"
+    # mu.create_three_panel_map(
+    #     jpeg_path_three_panel_CO2,
+    #     jpeg_path_lulucf_emis_CO2, jpeg_path_lulucf_remv, jpeg_path_lulucf_net_CO2,
+    #     "", main_logger,
+    # )
+
+    main_logger.info(f"Part 3 done in {round(time.time() - start_time)}s: {uu.timestr()}")
+
+
+    ### Part 4: Four-panel LULUCF component map
     ###   a: veg net flux
     ###   b: mineral soil net SOC change
     ###   c: organic soil gross emissions (drained + burned)
     ###   d: LULUCF net flux
     if has_net_component_inputs:
-        main_logger.info("\n\n\n---Part 3: Four-panel LULUCF component map")
+        main_logger.info("\n\n\n---Part 4: Four-panel LULUCF component map")
 
         # Panel a: Vegetation net flux (annual average)
         main_logger.info(f"  Creating annual average vegetation net flux map")
-        veg_net_core = f"vegetation_net_flux_all_pools_all_gases_{cn.veg_model_version_underscore}__{cn.year_range_str}__ktCO2e_yr"
+        veg_net_core = f"vegetation_net_flux_all_pools_all_gases_{cn.veg_model_version_underscore}__{cn.veg_year_range_str}__ktCO2e_yr"
         jpeg_path_veg_net = render_divergent_map(
             data_veg_net_avg, raster_extent, bounding_box_proj, country_shapefile,
             net_colors_rgb,
-            title_text=f"Net greenhouse gas flux\nAll vegetation pools, all gases\n{cn.interval_end_years_annual[0]}-{cn.interval_end_years_annual[-1]}\nkt CO$_2$e yr$^{{-1}}$",
-            veg_analysis_years=cn.year_range_str,
+            title_text=f"Net greenhouse gas flux\nAll vegetation pools, all gases\n{cn.veg_outputs_years[0]}-{cn.veg_outputs_years[-1]}\nkt CO$_2$e yr$^{{-1}}$",
+            veg_analysis_years=cn.veg_year_range_str,
             non_pres_folder=non_pres_folder, pres_folder=pres_folder,
             jpeg_name=jpeg_name(veg_net_core, bounding_box_description),
             slide_text=cn.veg_pres_text,
             logger=main_logger,
             percentile_multipliers=cn.net_percentiles,
             bottom_annotation=_flux_annotation(df_stats, 'veg__net_flux__all_C_pools__all_gases__MgCO2e_yr', 'Average net flux'),
+            cbar_left_fig_frac=cbar_left_fig_frac,
         )
 
         # Panel b: Mineral soil net SOC change
@@ -784,14 +1052,15 @@ def map_LULUCF_maps(lulucf_input_date,
         jpeg_path_min_soil = render_divergent_map(
             data_min_soil, raster_extent, bounding_box_proj, country_shapefile,
             net_colors_rgb,
-            title_text=f"Net mineral soil SOC change\n{cn.interval_end_years_annual[0]}-{cn.interval_end_years_annual[-1]}\nkt CO$_2$e yr$^{{-1}}$",
-            veg_analysis_years=cn.year_range_str,
+            title_text=f"Net mineral soil SOC change\n{cn.veg_outputs_years[0]}-{cn.veg_outputs_years[-1]}\nkt CO$_2$e yr$^{{-1}}$",
+            veg_analysis_years=cn.veg_year_range_str,
             non_pres_folder=non_pres_folder, pres_folder=pres_folder,
             jpeg_name=jpeg_name(min_soil_core, bounding_box_description),
             slide_text=lulucf_slide_text_with_disclaimer,
             logger=main_logger,
             bottom_annotation=_flux_annotation(df_stats, 'SOC_net__mineral_soil_extent__0_30cm_MgCO2_yr', 'Average net flux',
                                                 unit='Gt CO$_2$ yr$^{-1}$'),
+            cbar_left_fig_frac=cbar_left_fig_frac,
         )
 
         # Panel c: Organic soil gross emissions — weighted average across intervals, computed above
@@ -801,13 +1070,14 @@ def map_LULUCF_maps(lulucf_input_date,
         jpeg_path_org_soil = render_unidirectional_map(
             data_org_soil, raster_extent, bounding_box_proj, country_shapefile,
             cn.emissions_colors_rgb, cn.emissions_percentiles,
-            title_text=f"Gross organic soil emissions\n{cn.interval_end_years_annual[0]}-{cn.interval_end_years_annual[-1]}\nkt CO$_2$e yr$^{{-1}}$",
+            title_text=f"Gross organic soil emissions\n{cn.veg_outputs_years[0]}-{cn.veg_outputs_years[-1]}\nkt CO$_2$e yr$^{{-1}}$",
             non_pres_folder=non_pres_folder, pres_folder=pres_folder,
             jpeg_name=jpeg_name(org_soil_core, bounding_box_description),
             slide_text=lulucf_slide_text_with_disclaimer,
             logger=main_logger,
             mask_positive=True,
             bottom_annotation=_flux_annotation(df_stats, 'org_soil_emis__all_gases__MgCO2e_yr', 'Average gross emissions'),
+            cbar_left_fig_frac=cbar_left_fig_frac,
         )
 
         # Four-panel composite
@@ -820,25 +1090,21 @@ def map_LULUCF_maps(lulucf_input_date,
             "", main_logger,
             panel_labels=["a", "b", "c", "d"],
         )
-        main_logger.info(f"Part 3 done in {round(time.time() - start_time)}s: {uu.timestr()}")
+        main_logger.info(f"Part 4 done in {round(time.time() - start_time)}s: {uu.timestr()}")
     else:
         main_logger.infof("Skipping net component mapping")
 
 
-    ### Part 4: Three-panel emissions source contribution map
+    ### Part 5: Three-panel emissions source contribution map
     ###   Top:    vegetation gross emissions as % of LULUCF gross emissions
     ###   Middle: organic soil emissions as % of LULUCF gross emissions
     ###   Bottom: mineral soil gross loss as % of LULUCF gross emissions
     if has_gross_component_inputs:
-        main_logger.info("\n\n\n---Part 4: Three-panel emissions source contribution map")
+        main_logger.info("\n\n\n---Part 5: Three-panel emissions source contribution map")
 
-        pct_veg_emis = np.where(data_lulucf_emis > 0, data_veg_emis_avg / data_lulucf_emis * 100, 0).astype('float32')
-        pct_org_soil = np.where(data_lulucf_emis > 0, data_org_soil    / data_lulucf_emis * 100, 0).astype('float32')
-        pct_min_loss = np.where(data_lulucf_emis > 0, data_min_soil_loss / data_lulucf_emis * 100, 0).astype('float32')
-
-        save_array_as_geotif(pct_veg_emis, lulucf_net_reproj, f"{reproj_folder}pct_veg_gross_emis_of_LULUCF_gross_emis__{file_version_str}_reproj.tif", main_logger)
-        save_array_as_geotif(pct_org_soil, lulucf_net_reproj, f"{reproj_folder}pct_org_soil_emis_of_LULUCF_gross_emis__{file_version_str}_reproj.tif", main_logger)
-        save_array_as_geotif(pct_min_loss, lulucf_net_reproj, f"{reproj_folder}pct_min_soil_loss_of_LULUCF_gross_emis__{file_version_str}_reproj.tif", main_logger)
+        pct_veg_emis, _ = read_raster_clipped(pct_veg_reproj_path, bounding_box_proj)
+        pct_org_soil, _ = read_raster_clipped(pct_org_reproj_path, bounding_box_proj)
+        pct_min_loss, _ = read_raster_clipped(pct_min_reproj_path, bounding_box_proj)
 
         pct_veg_core = f"pct_veg_gross_emis_of_LULUCF_gross_emis__{file_version_str}"
         jpeg_path_pct_veg = render_percentage_map(
@@ -849,6 +1115,7 @@ def map_LULUCF_maps(lulucf_input_date,
             jpeg_name=jpeg_name(pct_veg_core, bounding_box_description),
             slide_text=lulucf_slide_text_with_disclaimer,
             logger=main_logger,
+            cbar_left_fig_frac=cbar_left_fig_frac,
         )
 
         pct_org_core = f"pct_org_soil_emis_of_LULUCF_gross_emis__{file_version_str}"
@@ -860,6 +1127,7 @@ def map_LULUCF_maps(lulucf_input_date,
             jpeg_name=jpeg_name(pct_org_core, bounding_box_description),
             slide_text=lulucf_slide_text_with_disclaimer,
             logger=main_logger,
+            cbar_left_fig_frac=cbar_left_fig_frac,
         )
 
         pct_min_core = f"pct_min_soil_loss_of_LULUCF_gross_emis__{file_version_str}"
@@ -871,6 +1139,7 @@ def map_LULUCF_maps(lulucf_input_date,
             jpeg_name=jpeg_name(pct_min_core, bounding_box_description),
             slide_text=lulucf_slide_text_with_disclaimer,
             logger=main_logger,
+            cbar_left_fig_frac=cbar_left_fig_frac,
         )
 
         pct_three_panel_core = f"LULUCF_pct_gross_emis__veg_orgsoil_minsoil__{file_version_str}"
@@ -880,24 +1149,132 @@ def map_LULUCF_maps(lulucf_input_date,
             jpeg_path_pct_veg, jpeg_path_pct_org, jpeg_path_pct_min,
             "", main_logger,
         )
-        main_logger.info(f"Part 4 done in {round(time.time() - start_time)}s: {uu.timestr()}")
+        main_logger.info(f"Part 5 done in {round(time.time() - start_time)}s: {uu.timestr()}")
     else:
         main_logger.infof("Skipping gross component percentage mapping")
 
 
-    # ### Part 5 (stub): AFOLU total map — cropland + livestock + LULUCF
-    # Implement when agriculture datasets are ready. Pixel-wise addition requires all inputs
-    # to be on a common grid; use a shared reference raster when adding reproject_to_reference().
-    #
-    # if not cropland_geotif_s3 and not livestock_geotif_s3:
-    #     main_logger.info("No agriculture inputs supplied — skipping AFOLU map.")
-    #     return
-    # cropland_reproj = reproject_to_robinson(cropland_geotif_s3, AFOLU_reproj_folder, main_logger)
-    # cropland_mg = convert_kg_to_Mg(cropland_reproj, main_logger)
-    # livestock_reproj = reproject_to_robinson(livestock_geotif_s3, AFOLU_reproj_folder, main_logger)
-    # livestock_mg = convert_kg_to_Mg(livestock_reproj, main_logger)
-    # data_afolu = data_lulucf_net + data_cropland + data_livestock  # ← needs aligned grids
-    # ...
+    ### Part 6: Agriculture gross emissions map
+    if has_agriculture_inputs:
+        main_logger.info("\n\n\n---Part 6: Agriculture gross emissions map")
+
+        agri_core = "agriculture_gross_emis__ktCO2e_yr"
+        jpeg_path_agri = render_unidirectional_map(
+            data_agriculture, raster_extent, bounding_box_proj, country_shapefile,
+            cn.emissions_colors_rgb, cn.emissions_percentiles,
+            title_text=f"Gross agriculture emissions\n{cn.veg_outputs_years[0]}-{cn.veg_outputs_years[-1]}\nkt CO$_2$e yr$^{{-1}}$",
+            non_pres_folder=non_pres_folder, pres_folder=pres_folder,
+            jpeg_name=jpeg_name(agri_core, bounding_box_description),
+            slide_text=lulucf_slide_text_with_disclaimer,
+            logger=main_logger,
+            mask_positive=True,
+            cbar_left_fig_frac=cbar_left_fig_frac,
+        )
+        main_logger.info(f"Part 6 done in {round(time.time() - start_time)}s: {uu.timestr()}")
+
+
+    ### Part 7: AFOLU total maps (gross emissions | gross removals | net flux)
+    if has_agriculture_inputs:
+        main_logger.info("\n\n\n---Part 7: AFOLU total maps")
+
+        afolu_emis_core = "AFOLU_gross_emis__ktCO2e_yr"
+        jpeg_path_afolu_emis = render_unidirectional_map(
+            data_afolu_emis, raster_extent, bounding_box_proj, country_shapefile,
+            cn.emissions_colors_rgb, cn.emissions_percentiles,
+            title_text=f"Gross AFOLU emissions\n{cn.veg_outputs_years[0]}-{cn.veg_outputs_years[-1]}\nkt CO$_2$e yr$^{{-1}}$",
+            non_pres_folder=non_pres_folder, pres_folder=pres_folder,
+            jpeg_name=jpeg_name(afolu_emis_core, bounding_box_description),
+            slide_text=lulucf_slide_text_with_disclaimer,
+            logger=main_logger,
+            mask_positive=True,
+            cbar_left_fig_frac=cbar_left_fig_frac,
+        )
+
+        afolu_remv_core = "AFOLU_gross_remv__ktCO2_yr"
+        jpeg_path_afolu_remv = render_unidirectional_map(
+            data_afolu_remv, raster_extent, bounding_box_proj, country_shapefile,
+            cn.removals_colors_rgb, cn.removals_percentiles,
+            title_text=f"Gross AFOLU removals\n{cn.veg_outputs_years[0]}-{cn.veg_outputs_years[-1]}\nkt CO$_2$ yr$^{{-1}}$",
+            non_pres_folder=non_pres_folder, pres_folder=pres_folder,
+            jpeg_name=jpeg_name(afolu_remv_core, bounding_box_description),
+            slide_text=lulucf_slide_text_with_disclaimer,
+            logger=main_logger,
+            mask_positive=False,
+            cbar_left_fig_frac=cbar_left_fig_frac,
+        )
+
+        afolu_net_core = "AFOLU_net_flux__ktCO2e_yr"
+        jpeg_path_afolu_net = render_divergent_map(
+            data_afolu_net, raster_extent, bounding_box_proj, country_shapefile,
+            net_colors_rgb,
+            title_text=f"Net AFOLU flux\n{cn.veg_outputs_years[0]}-{cn.veg_outputs_years[-1]}\nkt CO$_2$e yr$^{{-1}}$",
+            veg_analysis_years=cn.veg_year_range_str,
+            non_pres_folder=non_pres_folder, pres_folder=pres_folder,
+            jpeg_name=jpeg_name(afolu_net_core, bounding_box_description),
+            slide_text=lulucf_slide_text_with_disclaimer,
+            logger=main_logger,
+            cbar_left_fig_frac=cbar_left_fig_frac,
+        )
+
+        afolu_three_panel_core = "AFOLU_three_panel__emis_remv_net__ktCO2e_yr"
+        jpeg_path_afolu_three_panel = f"{non_pres_folder}/{jpeg_name(afolu_three_panel_core, bounding_box_description)}.jpeg"
+        mu.create_three_panel_map(
+            jpeg_path_afolu_three_panel,
+            jpeg_path_afolu_emis, jpeg_path_afolu_remv, jpeg_path_afolu_net,
+            "", main_logger,
+        )
+        main_logger.info(f"Part 7 done in {round(time.time() - start_time)}s: {uu.timestr()}")
+
+
+        ### Part 8: LULUCF net flux + cropland and LULUCF net flux + livestock
+        if has_agriculture_inputs:
+            main_logger.info("\n\n\n---Part 8: LULUCF net flux + cropland/livestock maps")
+
+            data_lulucf_net_wgs84 = _read_full(lulucf_net_all_gases_wgs84_path)
+
+            lulucf_plus_cropland_wgs84 = (data_lulucf_net_wgs84 + data_cropland_wgs84).astype('float32')
+            lulucf_plus_cropland_wgs84_path = os.path.join(reproj_folder,
+                                                           'LULUCF_net_flux_plus_cropland_MgCO2e_0_04deg.tif')
+            save_array_as_geotif(lulucf_plus_cropland_wgs84, lulucf_net_all_gases_wgs84_path, lulucf_plus_cropland_wgs84_path,
+                                 main_logger)
+            lulucf_plus_cropland_reproj_path = reproject_to_robinson(
+                lulucf_plus_cropland_wgs84_path, reproj_folder, main_logger, reference_path=lulucf_net_all_gases_reproj)
+            data_lulucf_plus_cropland, _ = read_raster_clipped(lulucf_plus_cropland_reproj_path, bounding_box_proj)
+
+            lulucf_plus_livestock_wgs84 = (data_lulucf_net_wgs84 + data_livestock_wgs84).astype('float32')
+            lulucf_plus_livestock_wgs84_path = os.path.join(reproj_folder,
+                                                            'LULUCF_net_flux_plus_livestock_MgCO2e_0_04deg.tif')
+            save_array_as_geotif(lulucf_plus_livestock_wgs84, lulucf_net_all_gases_wgs84_path, lulucf_plus_livestock_wgs84_path,
+                                 main_logger)
+            lulucf_plus_livestock_reproj_path = reproject_to_robinson(
+                lulucf_plus_livestock_wgs84_path, reproj_folder, main_logger, reference_path=lulucf_net_all_gases_reproj)
+            data_lulucf_plus_livestock, _ = read_raster_clipped(lulucf_plus_livestock_reproj_path, bounding_box_proj)
+
+            render_divergent_map(
+                data_lulucf_plus_cropland, raster_extent, bounding_box_proj, country_shapefile,
+                net_colors_rgb,
+                title_text=f"Net LULUCF flux + \ncropland emissions\n{cn.veg_outputs_years[0]}-{cn.veg_outputs_years[-1]}\nkt CO$_2$e yr$^{{-1}}$",
+                veg_analysis_years=cn.veg_year_range_str,
+                non_pres_folder=non_pres_folder, pres_folder=pres_folder,
+                jpeg_name=jpeg_name("LULUCF_net_flux_plus_cropland__ktCO2e_yr", bounding_box_description),
+                slide_text=lulucf_slide_text_with_disclaimer,
+                logger=main_logger,
+                cbar_left_fig_frac=cbar_left_fig_frac,
+            )
+
+            render_divergent_map(
+                data_lulucf_plus_livestock, raster_extent, bounding_box_proj, country_shapefile,
+                net_colors_rgb,
+                title_text=f"Net LULUCF flux + \nlivestock emissions\n{cn.veg_outputs_years[0]}-{cn.veg_outputs_years[-1]}\nkt CO$_2$e yr$^{{-1}}$",
+                veg_analysis_years=cn.veg_year_range_str,
+                non_pres_folder=non_pres_folder, pres_folder=pres_folder,
+                jpeg_name=jpeg_name("LULUCF_net_flux_plus_livestock__ktCO2e_yr", bounding_box_description),
+                slide_text=lulucf_slide_text_with_disclaimer,
+                logger=main_logger,
+                cbar_left_fig_frac=cbar_left_fig_frac,
+            )
+
+            main_logger.info(f"Part 8 done in {round(time.time() - start_time)}s: {uu.timestr()}")
 
 
 def main(lulucf_input_date,
@@ -915,7 +1292,8 @@ def main(lulucf_input_date,
          cropland_geotif_s3=None, livestock_geotif_s3=None,
 
          # For regional maps
-         center_latitude=None, center_longitude=None, lat_height=None, bounding_box_description=None):
+         center_latitude=None, center_longitude=None, lat_height=None, bounding_box_description=None,
+         cbar_left_fig_frac=None):
 
     stage = 'summative_4x4km_LULUCF_jpegs'
     log_note = '4x4 km jpegs for presenations/manuscript'
@@ -923,6 +1301,26 @@ def main(lulucf_input_date,
     main_logger, main_log_local_path, n_workers = lu.populate_main_log_header(
         "NA", "NA", log_note, True, "NA", stage,
     )
+
+    main_logger.info("\nInput arguments:")
+    main_logger.info(f"  lulucf_input_date:            {lulucf_input_date}")
+    main_logger.info(f"  lulucf_model_type:            {lulucf_model_type}")
+    main_logger.info(f"  lulucf_model_path_description:{lulucf_model_path_description}")
+    main_logger.info(f"  parquet_path:                 {parquet_path}")
+    main_logger.info(f"  veg_net_geotif:               {veg_net_geotif}")
+    main_logger.info(f"  organic_soil_drained_s3:      {organic_soil_drained_s3}")
+    main_logger.info(f"  organic_soil_burned_s3:       {organic_soil_burned_s3}")
+    main_logger.info(f"  mineral_soil_s3:              {mineral_soil_s3}")
+    main_logger.info(f"  veg_emis_geotif:              {veg_emis_geotif}")
+    main_logger.info(f"  mineral_soil_loss_s3:         {mineral_soil_loss_s3}")
+    main_logger.info(f"  cropland_geotif_s3:           {cropland_geotif_s3}")
+    main_logger.info(f"  livestock_geotif_s3:          {livestock_geotif_s3}")
+    main_logger.info(f"  center_latitude:              {center_latitude}")
+    main_logger.info(f"  center_longitude:             {center_longitude}")
+    main_logger.info(f"  lat_height:                   {lat_height}")
+    main_logger.info(f"  bounding_box_description:     {bounding_box_description}")
+    main_logger.info(f"  cbar_left_fig_frac:           {cbar_left_fig_frac}")
+    main_logger.info("\n")
 
     # Reprojects country shapefile if not already reprojected
     country_shapefile = mu.check_and_reproject_shapefile(
@@ -961,6 +1359,7 @@ def main(lulucf_input_date,
         mineral_soil_loss_s3=mineral_soil_loss_s3,
         cropland_geotif_s3=cropland_geotif_s3,
         livestock_geotif_s3=livestock_geotif_s3,
+        cbar_left_fig_frac=cbar_left_fig_frac,
     )
 
 
@@ -993,6 +1392,8 @@ if __name__ == '__main__':
     parser.add_argument('-clon', '--center_longitude', type=float, help='Longitude to center output maps (optional)')
     parser.add_argument('-lh', '--lat_height', type=float, help='Total latitude height around center (optional)')
     parser.add_argument('-bbd', '--bounding_box_description', default='global', help='Description of bounding box to include in output names')
+    parser.add_argument('-clf', '--cbar_left_fig_frac', type=float, default=None,
+                        help='Figure-fraction x position for legend colorbar left edge (default: 0.14 for global, 0.20 for regional maps)')
 
     args = parser.parse_args()
 
@@ -1017,4 +1418,5 @@ if __name__ == '__main__':
         center_longitude=args.center_longitude,
         lat_height=args.lat_height,
         bounding_box_description=args.bounding_box_description,
+        cbar_left_fig_frac=args.cbar_left_fig_frac,
     )

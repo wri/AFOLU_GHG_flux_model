@@ -61,9 +61,6 @@ def create_starting_forest_age_2000(bounds, download_dict_with_data_types, year,
     logger_worker = lu.setup_logging_worker()
 
     chunk_start_time = time.time()
-
-    uu.rename_s3_task_file(stage, bounds, "preprocessing_", is_large_run, logger_worker)
-
     bounds_str = uu.boundstr(bounds)
     tile_id = uu.xy_to_tile_id(bounds[0], bounds[3])
     chunk_length_pixels = uu.calc_chunk_length_pixels(bounds)
@@ -220,7 +217,6 @@ def create_starting_forest_age_2000(bounds, download_dict_with_data_types, year,
         profile = src.profile.copy()
 
     lu.print_and_log(f" Saving and uploading {bounds_str}: {uu.timestr()}", is_large_run, logger_worker)
-    uu.rename_s3_task_file(stage, bounds, "uploading_", is_large_run, logger_worker)
 
     if is_large_run:
         age_2000_name = f"{tile_id}__{bounds_str}__{cn.forest_age_2000_gap_filled_pattern}.tif"
@@ -271,9 +267,6 @@ def create_starting_forest_age_2000(bounds, download_dict_with_data_types, year,
     if not run_local:
         os.remove(age_2000_tmp_path)
         os.remove(age_2000_source_flag_tmp_path)
-
-    # Removes task tracking file from S3 once task is successful
-    uu.delete_s3_task_file(stage, bounds, is_large_run, logger_worker)
 
     return return_message, chunk_stats
 
@@ -363,10 +356,6 @@ def main(cluster_name, run_local=False, no_stats=False, no_log=False, no_upload=
     # Creates list of tasks to run (1 task = 1 chunk)
     main_logger.info(f"Creating tasks and starting processing: {uu.timestr()}")
     main_logger.info("Workers' logs to be appended after main function log"+ "\n")
-
-    # Makes a txt for each task in the list. These are deleted as tasks are completed.
-    main_logger.info("Creating task txts in s3...")
-    uu.create_s3_task_files(stage, chunk_list)
 
     delayed_results_1x1_deg = [dask.delayed(create_starting_forest_age_2000)
                        (chunk, download_dict_with_data_types, year, chunk_size_pixels, is_large_run, no_upload, output_dir_list, stage)

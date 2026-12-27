@@ -15,23 +15,23 @@ creation.
 Run from /mnt/c/GIS/git/AFOLU_GHG_flux_model
 
 Local test (Dask part does not work because of client.submit()):
-python -m src.LULUCF.scripts.preprocessing.starting_carbon_pools.2_starting_C_outputs_to_10x10deg -bb 23 -4 24 -3 --run_local --no_upload -mt standard -mpd global -fv 1 -ft 1 --input_date YYYYMMDD
+python -m src.LULUCF.scripts.preprocessing.starting_carbon_pools.2_starting_C_outputs_to_10x10deg -bb 23 -4 24 -3 --run_local --no_upload -mt standard -mpd test_box -fv 1 -ft 1 --input_date YYYYMMDD
 
 Coiled small tests (needs 32 GB because of per-ha and per-pixel outputs):
 python -m src.utilities.create_cluster -n 1 -t 1 -m 32 -cn starting_carbon_pools
-python -m src.LULUCF.scripts.preprocessing.starting_carbon_pools.2_starting_C_outputs_to_10x10deg -cn starting_carbon_pools -bb 23 -4 24 -3 -fv 2 -ft 2 -mt standard -mpd global -mcstn starting_carbon_pools_2015_1x1_deg_1x1_chunk_statistics_20260129_14_36_42__KEEP.xlsx  --input_date YYYYMMDD
+python -m src.LULUCF.scripts.preprocessing.starting_carbon_pools.2_starting_C_outputs_to_10x10deg -cn starting_carbon_pools -mt standard -mpd test_box -bb 23 -4 24 -3 -fv 2 -ft 2 -mcstn starting_carbon_pools_2015_1x1_deg_1x1_chunk_statistics_20260129_14_36_42__KEEP.xlsx  --input_date YYYYMMDD
 
 Coiled small tests:
 python -m src.utilities.create_cluster -n 1 -t 1 -m 32 -cn starting_carbon_pools_10x10__Ctrees
-python -m src.LULUCF.scripts.preprocessing.starting_carbon_pools.2_starting_C_outputs_to_10x10deg -cn starting_carbon_pools_10x10__Ctrees -bb -80 30 -70 40 -mpd global --input_date 20260629 -mcstn starting_carbon_pools_2015_1x1_deg_1x1_chunk_statistics_20260630_00_52_24.xlsx
+python -m src.LULUCF.scripts.preprocessing.starting_carbon_pools.2_starting_C_outputs_to_10x10deg -cn starting_carbon_pools_10x10__Ctrees -bb -80 30 -70 40 --input_date 20260629 -mcstn starting_carbon_pools_2015_1x1_deg_1x1_chunk_statistics_20260630_00_52_24.xlsx
 
 Coiled Cerrado test (174 features):
 python -m src.utilities.create_cluster -n 20 -t 1 -m 32 -cn starting_carbon_pools
-python -m src.LULUCF.scripts.preprocessing.starting_carbon_pools.2_starting_C_outputs_to_10x10deg -cn starting_carbon_pools -mt standard -mpd global -mcstn starting_carbon_pools_2015_1x1_deg_1x1_chunk_statistics_20260129_14_36_42__KEEP.xlsx -cshp s3://gfw2-data/climate/AFOLU_flux_model/fishnet_1x1deg/20250429/fishnet_GADM41_1x1deg__spatial_join_intersect__20250428__center_in__Cerrado_center_in.shp --input_date YYYYMMDD
+python -m src.LULUCF.scripts.preprocessing.starting_carbon_pools.2_starting_C_outputs_to_10x10deg -cn starting_carbon_pools -mt standard -mpd test_box -mcstn starting_carbon_pools_2015_1x1_deg_1x1_chunk_statistics_20260129_14_36_42__KEEP.xlsx -cshp s3://gfw2-data/climate/AFOLU_flux_model/fishnet_1x1deg/20250429/fishnet_GADM41_1x1deg__spatial_join_intersect__20250428__center_in__Cerrado_center_in.shp --input_date YYYYMMDD
 
 Coiled large shapefile test (1884 features):
 python -m src.utilities.create_cluster -n 100 -t 1 -m 32 -cn starting_carbon_pools
-python -m src.LULUCF.scripts.preprocessing.starting_carbon_pools.2_starting_C_outputs_to_10x10deg -cn starting_carbon_pools -mt standard -mpd global -mcstn starting_carbon_pools_2015_1x1_deg_1x1_chunk_statistics_20260129_14_36_42__KEEP.xlsx -cshp s3://gfw2-data/climate/AFOLU_flux_model/fishnet_1x1deg/20250429/fishnet_GADM41_1x1deg__spatial_join_intersect__20250428__center_in__1884_test_features.shp --input_date YYYYMMDD
+python -m src.LULUCF.scripts.preprocessing.starting_carbon_pools.2_starting_C_outputs_to_10x10deg -cn starting_carbon_pools -mt standard -mpd test_box -mcstn starting_carbon_pools_2015_1x1_deg_1x1_chunk_statistics_20260129_14_36_42__KEEP.xlsx -cshp s3://gfw2-data/climate/AFOLU_flux_model/fishnet_1x1deg/20250429/fishnet_GADM41_1x1deg__spatial_join_intersect__20250428__center_in__1884_test_features.shp --input_date YYYYMMDD
 
 Full run:
 python -m src.utilities.create_cluster -n 200 -t 1 -m 32 -cn starting_carbon_pools
@@ -50,10 +50,16 @@ python -m src.utilities.create_cluster -n 200 -t 1 -m 32 -cn starting_carbon_poo
 python -m src.LULUCF.scripts.preprocessing.starting_carbon_pools.2_starting_C_outputs_to_10x10deg -cn starting_carbon_pools_10x10__Ctrees -mt ctrees_starting_AGC -mpd global -mcstn starting_carbon_pools_2015_1x1_deg_1x1_chunk_statistics_20260630_00_52_24.xlsx -cshp s3://gfw2-data/climate/AFOLU_flux_model/fishnet_1x1deg/20250429/fishnet_GADM41_1x1deg__spatial_join_intersect__20250428__center_in.shp --log_note "Global 10x10 deg creation for starting carbon pools using C-Trees AGB."
 
 Based on https://chatgpt.com/g/g-vK4oPfjfp-coding-assistant/c/690a21cd-2ea0-8333-9c7f-7091f8016fb3
+
+NOTE 2026-08-14: The pixel counts for 1x1s vs. 10x10s don't match for the raw versions but do match for the landcover-masked versions.
+I don't know why that is exactly but it has to do with NoData handling (more pixels included in zarr).
+Given that I'm not using the raw versions for anything and the output raw geotifs still
+look right, I'm not going to try to fix this for now.
 """
 
 import argparse
 import pandas as pd
+import numpy as np
 import os
 from dask.distributed import print
 
@@ -85,11 +91,11 @@ def main(cluster_name, input_date, model_type, run_local, no_log, no_upload, mod
     main_logger, main_log_local_path, n_workers = lu.populate_main_log_header(client, cluster, log_note, run_local, model_type, stage)
 
     # Assuming I'm only going to run this on carbon pools for 2015 for now
-    year = cn.first_model_year_annual
+    year = cn.LC_first_year
 
     if model_type == cn.alt_AGB:
         biomass_source = "Ctrees"
-        zarr_root = cn.starting_C_densities_2015_ctrees_path_mega_zarr
+        zarr_root = cn.starting_C_densities_2015_ctrees_path_zarr
         output_base = f"{cn.full_bucket_prefix}/climate/Ctrees_biomass/{year}/year_2015_derived_carbon_pools/PATTERN/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/{cn.ctrees_run_date}/"
         output_dir_list = [cn.agc_2015_ctrees_raw_dir, cn.bgc_2015_ctrees_raw_dir, cn.deadwood_c_2015_ctrees_raw_dir,
                            cn.litter_c_2015_ctrees_raw_dir, cn.non_soil_c_2015_ctrees_raw_dir, cn.agc_2015_ctrees_LC_masked_dir,
@@ -97,8 +103,9 @@ def main(cluster_name, input_date, model_type, run_local, no_log, no_upload, mod
                            cn.non_soil_c_2015_ctrees_LC_masked_dir, cn.starting_C_pools_ctrees_LC_masked_state_dir]
     else:
         biomass_source = "ESA_CCI"
-        zarr_root = cn.starting_C_densities_2015_path_mega_zarr
-        output_base = f"{cn.full_bucket_prefix}/climate/ESA_CCI_biomass/{cn.esa_AGB_v}/{year}/year_2015_derived_carbon_pools/PATTERN/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/{cn.carbon_2015_creation_date}/"
+        zarr_root = cn.starting_C_densities_2015_path_zarr
+        output_base = f"{cn.carbon_2015_dir}PATTERN/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/{cn.carbon_2015_creation_date}/"
+        output_base = output_base.replace(cn.model_version_type_description_placeholder,f"version_{cn.veg_model_version_underscore}__{model_type}__{model_path_description}")
         output_dir_list = [cn.agc_2015_raw_dir, cn.bgc_2015_raw_dir, cn.deadwood_c_2015_raw_dir, cn.litter_c_2015_raw_dir,
                            cn.non_soil_c_2015_raw_dir, cn.agc_2015_LC_masked_dir, cn.bgc_2015_LC_masked_dir, cn.deadwood_c_2015_LC_masked_dir,
                            cn.litter_c_2015_LC_masked_dir, cn.non_soil_c_2015_LC_masked_dir, cn.starting_C_pools_LC_masked_state_dir]
@@ -135,7 +142,8 @@ def main(cluster_name, input_date, model_type, run_local, no_log, no_upload, mod
 
     # Outputs to turn into 10x10 tile
     # These variables are added to the mega-zarr
-    full_list_of_vars = [cn.agc_raw_dens_pattern, cn.bgc_raw_dens_pattern,
+    full_list_of_vars = [
+                       cn.agc_raw_dens_pattern, cn.bgc_raw_dens_pattern,
                        cn.deadwood_c_raw_dens_pattern, cn.litter_c_raw_dens_pattern, cn.non_soil_c_raw_dens_pattern,
                        cn.agc_LC_masked_dens_pattern, cn.bgc_LC_masked_dens_pattern,
                        cn.deadwood_c_LC_masked_dens_pattern, cn.litter_c_LC_masked_dens_pattern, cn.non_soil_c_LC_masked_dens_pattern,
@@ -158,9 +166,10 @@ def main(cluster_name, input_date, model_type, run_local, no_log, no_upload, mod
     # lat-long chunk size for source zarr
     source_zarr_chunk_size = cn.chunk_dims  #4000x4000
 
-    # The zarr path that's being used
-    mega_zarr_path = zu.create_zarr_path(zarr_root, chunk_size_pixels, str(year), model_type, cn.veg_model_version_underscore,
-                                         model_path_description, input_date, main_logger)
+    # The zarr path that's being used.
+    # Uses vegetation model version so that the starting C pool run can be associated with the vegetation model easily.
+    mega_zarr_path = zu.create_zarr_path(zarr_root, chunk_size_pixels, input_date, main_logger,
+                                         cn.veg_model_version_underscore, model_type, model_path_description)
     main_logger.info(f"Aggregating from zarr ({source_zarr_chunk_size} pixel chunks): {mega_zarr_path}")
     main_logger.info(f"Core output path for aggregation: {output_base}")
 
@@ -205,13 +214,17 @@ def main(cluster_name, input_date, model_type, run_local, no_log, no_upload, mod
 
     for var_name in vars_to_process:
 
-        for tile_id in tile_ids_to_process:
+        # Float density layers (raw and landcover-masked) can legitimately be 0 -- NaN is the real NoData
+        # sentinel for those. The uint8 LC_masked_state flag layer has no NoData concept at all (every pixel
+        # gets a real 1-11 code), so it gets no NoData tag.
+        # Per Claude session 'NoData handling for chunk stats and fluxes'
+        no_data_val = None if cn.starting_C_pools_LC_masked_source_flag_pattern in var_name else np.nan
 
-            append_start_year_to_var = model_type == cn.alt_AGB #TODO: Not needed after fixing populate_zarr (see Step 5 TODO in 1_create_starting_carbon_pools.py)
+        for tile_id in tile_ids_to_process:
 
             future = client.submit(zu.create_10x10_deg_geotif_from_zarr,
                                    var_name, 0, tile_id, mega_zarr_path, output_base, biomass_source,
-                                   model_type, model_path_description, no_upload, True, 0, append_start_year_to_var)
+                                   model_type, model_path_description, no_upload, True, no_data_val, True)
             futures.append(future)
 
     main_logger.info(f"There are {len(futures)} tiles to aggregate ({len(tile_ids_to_process)} tiles x {len(vars_to_process)} variables)")
@@ -320,6 +333,7 @@ def main(cluster_name, input_date, model_type, run_local, no_log, no_upload, mod
     # Counts per-hectare outputs
     output_dir_list_per_ha = [path.replace("CHUNK_SIZE", str(cn.full_raster_dims)) for path in output_dir_list]
     output_dir_list_per_ha = [path.replace("PER_HA_OR_PIXEL", cn.C_density_pixel_meaning) for path in output_dir_list_per_ha]
+    output_dir_list_per_ha = [path.replace(cn.model_version_type_description_placeholder, f"version_{cn.veg_model_version_underscore}__{model_type}__{model_path_description}") for path in output_dir_list_per_ha]
 
     output_dir_list_per_ha.sort()  # Alphabetically order the outputs (modifies output_dir_list_per_ha)
     if is_large_run:
@@ -338,6 +352,7 @@ def main(cluster_name, input_date, model_type, run_local, no_log, no_upload, mod
     # Counts per-pixel outputs
     output_dir_list_per_pixel = [path.replace("CHUNK_SIZE", str(cn.full_raster_dims)) for path in output_dir_list]
     output_dir_list_per_pixel = [path.replace("PER_HA_OR_PIXEL", cn.C_per_pixel_pixel_meaning) for path in output_dir_list_per_pixel]
+    output_dir_list_per_pixel = [path.replace(cn.model_version_type_description_placeholder, f"version_{cn.veg_model_version_underscore}__{model_type}__{model_path_description}") for path in output_dir_list_per_pixel]
     output_dir_list_per_pixel.sort()
     if is_large_run:
         main_logger.info(f"output_dir_list_per_pixel for {stage}:")
@@ -354,6 +369,7 @@ def main(cluster_name, input_date, model_type, run_local, no_log, no_upload, mod
     # Counts 0.04x0.04 deg outputs
     output_dir_list_aggreg = [path.replace("CHUNK_SIZE", str(cn.global_aggregation_factor)) for path in output_dir_list]
     output_dir_list_aggreg = [path.replace("PER_HA_OR_PIXEL", cn.C_density_aggreg_pixel_meaning) for path in output_dir_list_aggreg]
+    output_dir_list_aggreg = [path.replace(cn.model_version_type_description_placeholder, f"version_{cn.veg_model_version_underscore}__{model_type}__{model_path_description}") for path in output_dir_list_aggreg]
     output_dir_list_aggreg.sort()
     if is_large_run:
         main_logger.info(f"output_dir_list_aggreg for {stage}:")
@@ -392,8 +408,8 @@ if __name__ == "__main__":
     parser.add_argument('-ft', '--first_tiles_to_process', type=int, help='Number of tiles to process (for testing)')
     parser.add_argument('-fy', '--first_years_to_process', type=int, help='Number of years to process from raw mega-zarr (for testing)')
     parser.add_argument('-mcstn', '--model_chunk_stats_table_name', required=True, help='s3 path for model chunk stats table that will be compared with zarr chunk stats')
-    parser.add_argument('-mt', '--model_type', default='standard', help='Type of model run (e.g., standard). Not currently using.')
-    parser.add_argument('-mpd', '--model_path_description', help='Description of model run (e.g., global, test, X_area). Not currently using.')
+    parser.add_argument('-mt', '--model_type', default='standard', help='Type of model run (e.g., standard)')
+    parser.add_argument('-mpd', '--model_path_description', help='Description of model run (e.g., global, test, X_area)')
     parser.add_argument('-ln', '--log_note', help='Note to include in the log.')
 
     parser.add_argument('--run_local', action='store_true', help='Run locally without Dask/Coiled')

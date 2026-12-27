@@ -23,7 +23,6 @@ from dask.distributed import print
 from dask.distributed import Client, LocalCluster
 from dask import delayed
 import dask.array as da
-from datetime import datetime
 from io import BytesIO
 import xarray as xr
 from numba import jit
@@ -37,6 +36,8 @@ import rasterio.errors
 from urllib.parse import urlparse
 from botocore.exceptions import ClientError
 import botocore
+import json
+from datetime import datetime
 
 # Project imports
 from src.utilities import constants_and_names as cn
@@ -62,9 +63,23 @@ os.environ["GDAL_DISABLE_READDIR_ON_OPEN"] = "TRUE"
 ###################################################################################################
 # Splits a full s3 path "s3://bucket-name/rest_of_path" into "bucket-name" and "rest_of_path"
 def split_s3_path(s3_path):
-    s3_path = s3_path.replace("s3://", "")   # Remove the "s3://" prefix
-    bucket, key = s3_path.split("/", 1)    # Split the remaining string by the first "/"
+    s3_path = s3_path.replace("s3://", "")  # Remove the "s3://" prefix
+    bucket, key = s3_path.split("/", 1)     # Split the remaining string by the first "/"
     return bucket, key
+
+# Checks if a file exists in s3
+def exists_in_s3(s3_path):
+    s3 = boto3.client("s3")
+    bucket, key = split_s3_path(s3_path)
+
+    try:
+        s3.head_object(Bucket=bucket, Key=key)
+        return True         # File exists
+    except s3.exceptions.ClientError as e:
+        if e.response["Error"]["Code"] == "404":
+            return False    # File does not exist
+        else:
+            raise           # Some other error occurred
 
 # List files in an S3 bucket with a certain pattern
 def list_s3_files_with_pattern(s3_path, pattern, use_regex=False):
@@ -118,23 +133,6 @@ def upload_s3_file(s3_path, local_path):
     bucket, key = split_s3_path(s3_path)
     s3.upload_file(local_path, Bucket=bucket, Key=key)
 
-def check_s3_file_created(s3_path):
-
-    logger_worker = lu.setup_logging_worker()
-
-    s3 = boto3.client('s3')
-    bucket, key = split_s3_path(s3_path)
-
-    try:
-        s3.head_object(Bucket=bucket, Key=key)
-        lu.print_and_log(f"File successfully created at: {s3_path}", False, logger_worker)
-        return True
-    except s3.exceptions.ClientError as e:
-        if e.response['Error']['Code'] == "404":
-            raise RuntimeError(f"Failed to create file at: {s3_path}")
-        else:
-            raise RuntimeError(f"Error accessing S3: {e}")
-
 def check_and_make_s3_dir(s3_directory, main_logger):
     if s3_directory.startswith("s3://"):
         # Normalize path to ensure it ends with a slash
@@ -172,12 +170,33 @@ def upload_raster_to_s3(file_path, bucket, s3_key):
         print(f"Upload failed for {s3_key}: {e}")
 
 
-# Saves arrays as rasters locally, then makes a list of tasks of rasters to upload. Does not actually upload.
+# From Claude conversation 'LULUCF 30-m outputs script'
+def _write_and_upload_one(task):
+    """Write one GeoTIF to /tmp/, upload to S3, then delete the local file."""
+    file_name, bucket, s3_key, data_array, data_type, transform, chunk_length_pixels, no_data_val = task
+    local_path = f"/tmp/{file_name}"
+    open_kwargs = dict(driver='GTiff', width=chunk_length_pixels, height=chunk_length_pixels,
+                       count=1, dtype=data_type, crs='EPSG:4326', transform=transform,
+                       compress='lzw', tiled=True, blockxsize=4000, blockysize=4000)
+    if no_data_val is not None:
+        open_kwargs['nodata'] = no_data_val
+    with rasterio.open(local_path, 'w', **open_kwargs) as dst:
+        dst.write(data_array, 1)
+    s3_client = boto3.client("s3")
+    s3_client.upload_file(local_path, bucket, s3_key)
+    os.remove(local_path)
+
+
+# Saves arrays as rasters locally, then uploads to S3.
+# When max_workers is set, write and upload are combined into a single parallel step
+# (each thread writes its file then immediately uploads it, so writes and uploads overlap).
+# When max_workers is None (legacy), writes are sequential and upload_tasks is returned
+# for the caller to upload separately.
 # NoData value for outputs is optional.
-# Parallelization based on https://chatgpt.com/g/g-vK4oPfjfp-coding-assistant/c/67cf3a32-1bdc-800a-89c9-3ac153d999d4
+# Threading with max_workers is from Claude session 'LULUCF 30-m outputs script'
 def save_and_upload_small_raster_set(bounds, chunk_length_pixels, tile_id,
                                      bounds_str, output_dict, is_final, logger_worker,
-                                     no_data_val=None):
+                                     no_data_val=None, max_workers=None):
 
     upload_tasks = []
 
@@ -185,10 +204,25 @@ def save_and_upload_small_raster_set(bounds, chunk_length_pixels, tile_id,
 
     file_info = f'{tile_id}__{bounds_str}'
 
-    lu.print_and_log(f"Saving outputs in cluster for {bounds_str} in {tile_id}: {timestr()}", is_final, logger_worker)
+    lu.print_and_log(f"Saving outputs with no_data_val {no_data_val} in cluster for {bounds_str} in {tile_id}: {timestr()}", is_final, logger_worker)
 
-    # For every output file, saves from array to local raster, then to s3.
-    # Can't save directly to s3, unfortunately, so need to save locally first.
+    # Revised with additional parallelism by Claude conversation 'LULUCF 30-m outputs script'
+    if max_workers is not None:
+        # Combined parallel write + upload: each thread writes its GeoTIF then immediately uploads it.
+        # GDAL releases the GIL during LZW compression, so writes genuinely run in parallel.
+        parallel_tasks = []
+        for key, value in output_dict.items():
+            data_array = value[0]
+            data_type  = value[1]
+            full_s3_path = value[4]
+            file_name = f"{file_info}__{key}.tif" if is_final else f"{file_info}__{key}__{timestr()}.tif"
+            parallel_tasks.append((file_name, "gfw2-data", f"{full_s3_path}{file_name}",
+                                   data_array, data_type, transform, chunk_length_pixels, no_data_val))
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
+            list(executor.map(_write_and_upload_one, parallel_tasks))
+        return []
+
+    # Legacy path: sequential writes, return upload_tasks for caller to upload separately.
     for key, value in output_dict.items():
 
         data_array = value[0]
@@ -201,11 +235,6 @@ def save_and_upload_small_raster_set(bounds, chunk_length_pixels, tile_id,
             file_name = f"{file_info}__{key}.tif"
         else:
             file_name = f"{file_info}__{key}__{timestr()}.tif"
-
-        # # Only prints if not a final run
-        # # Disabled this because it prints sooooo many lines that it's annoying to scroll through
-        # if not is_final:
-        #     lu.print_and_log(f"Saving {key} for {bounds_str} in {tile_id} for {year_out}: {timestr()}", is_final, logger_worker)
 
         # Includes NoData value in output raster
         if no_data_val is not None:
@@ -575,43 +604,30 @@ def xy_to_tile_id(top_left_x, top_left_y):
 
     return f"{lat}_{lng}"
 
-# Interval info for model run.
-# interval_year_diff is the difference between the start and end years of the interval, not the number of years in the interval.
-# The difference between interval_length and interval_year_diff arises for 5-year intervals (e.g., 2016-2020), where there are 5 years in the interval
-# but the difference between the start and end years is 4.
-def get_interval_info(start_year, end_year, main_logger):
 
-    if start_year == 2000 and end_year == 2020:
-        interval_type = cn.intervals_five_years
-        interval_length = [cn.five_year_interval_duration] * len(cn.interval_end_years_5_years)
-        # interval_year_diff = [5, 5, 5, 5]  # Expected for 2000-2020
-        interval_year_diff = [cn.five_year_interval_duration - 1] * len(cn.interval_end_years_5_years)  # -1 because the interval really starts one year after the end of the previous interval
-        # interval_year_diff = [4, 4, 4, 4]  # Expected for 2000-2020
-        output_years = cn.interval_end_years_5_years
-    elif start_year == 2015 and end_year == cn.last_model_year_annual:
-        interval_type = cn.intervals_annual
-        interval_length = [1] * cn.end_year_count
-        # interval_length = [1, 1, 1, 1, 1, 1, 1, 1, 1]  # Expected for 2015-2024
-        interval_year_diff = [1] * cn.end_year_count
-        # interval_year_diff = [1, 1, 1, 1, 1, 1, 1, 1, 1]  # Expected for 2015-2024
-        output_years = cn.interval_end_years_annual
-    elif start_year == 2000 and end_year == cn.last_model_year_annual:  # Hybrid model (2000-2024)
-        interval_type = cn.intervals_hybrid
-        interval_length = [cn.five_year_interval_duration] * len(cn.interval_end_years_5_years[:-1]) + [1] * cn.end_year_count
-        # interval_length = [5, 5, 5, 1, 1, 1, 1, 1, 1, 1, 1, 1]  # Expected for 2000-2024
-        interval_year_diff = [cn.five_year_interval_duration - 1] * len(cn.interval_end_years_5_years[:-1]) + [1] * cn.end_year_count
-        # interval_year_diff = [4, 4, 4, 1, 1, 1, 1, 1, 1, 1, 1, 1]  # Expected for 2000-2024
-        output_years = cn.interval_end_years_5_years[:-1] + cn.interval_end_years_annual
-    else:
-        main_logger.error("interval_type not valid")
-        sys.exit(1)
+# Interval info for model run
+def get_interval_info(main_logger):
 
-    main_logger.info(f"Interval type: {interval_type}")
+    interval_length = [1] * cn.veg_end_year_count
+    # interval_length = [1, 1, 1, 1, 1, 1, 1, 1, 1]  # Expected for 2015-2024
+    output_years = cn.veg_outputs_years
+
     main_logger.info(f"Interval end years/Output years: {output_years}")
     main_logger.info(f"Interval duration: {interval_length} years")
-    main_logger.info(f"Interval year difference: {interval_year_diff} years")
 
-    return interval_type, interval_year_diff, interval_length, output_years
+    return interval_length, output_years
+
+
+# Reads a text file of chunk IDs to keep or skip.
+def read_chunk_ids_file(chunk_ids_file):
+    with open(chunk_ids_file, "r") as f:
+        chunk_ids = {
+            line.strip()
+            for line in f
+            if line.strip() and not line.strip().startswith("#")
+        }
+
+    return chunk_ids
 
 
 # Creates the list of chunks to process given an approach: a bounding box or a shapefile attribute table
@@ -668,8 +684,9 @@ def stage_duration(start_time_str, end_time_str, stage, logger, format="full"):
 
     start_time = datetime.strptime(start_time_str, "%Y%m%d_%H_%M_%S")
     end_time = datetime.strptime(end_time_str, "%Y%m%d_%H_%M_%S")
+    elapsed_hours = (end_time - start_time).total_seconds() / 3600
 
-    logger.info(f"Elapsed time for {stage}: {end_time - start_time}" + "\n")
+    logger.info(f"Elapsed time for {stage} (hours): {elapsed_hours:.2f}" + "\n")
 
 
 # Lazily opens tile within provided bounds (i.e. one chunk) and returns as a numpy array.
@@ -813,6 +830,121 @@ def get_tile_dataset_rio(uri, bounds, chunk_length_pixels, logger_worker, data_t
                 return data, status
 
 
+# Lazily opens tile within provided bounds (i.e. one chunk) and returns as a numpy array.
+# If it can't open the uri for the chunk (tile does not exist), it creates a numpy array of all 0s
+# of the correct datatype for that input.
+# The returned chunk needs to have the correct datatype because it'll eventually be used in a
+# numba function, which is very particular about datatypes.
+# For example, a dataset that's float32 can't have NoData chunks that are uint8 because
+# the Numba functions won't be able to handle that (since they're so particular about datatypes).
+# So, that is addressed here through setting the array of 0s to the datatype of the dataset.
+# Revised with https://chatgpt.com/share/e/67bde66c-d9a0-800a-a524-a9ef88c641a2 to return status messages
+# Entire function further revised with Claude session 'Failed Coiled tasks diagnosis'
+def get_tile_dataset_rio(uri, bounds, chunk_length_pixels, logger_worker, data_type):
+
+    bounds_str = boundstr(bounds)
+    numpy_dtype = map_to_numpy_dtype(data_type)
+    expected_shape = (chunk_length_pixels, chunk_length_pixels)
+
+    # Number of retries for submitting requests to s3
+    MAX_RETRIES = 11
+
+    # Determines if the uri being accessed is from OpenGeoHub (because it needs special request staggering)
+    is_OGH_data = urlparse(uri).netloc.endswith("s3.opengeohub.org")
+
+    # Non-retryable RasterioIOError means the file doesn't exist; return zeros instead of raising.
+    # All other errors (S3 throttling, transient read failures, WindowError, etc.) are retried.
+    # List of keywords built up over time from encountered transient errors.
+    # From https://chatgpt.com/g/g-vK4oPfjfp-coding-assistant/c/68c3235e-a590-832d-bfdc-c1531416c311
+    retryable_keywords = [
+        "SlowDown", "Please reduce", "503", "Read failed", "previous exception", "internal error",
+        "not recognized",
+        "CURL", "Recv failure", "Connection reset by peer", "Connection timed out", "Timeout",
+        "Operation timed out", "Could not resolve host", "Failed to connect", "Empty reply from server",
+        "TLS", "SSL"
+    ]
+
+    # If the uri exists, the relevant window is opened and returned as an array.
+    # Note that this chunk could still just have NoData values, which would be downloaded.
+    # If the uri exists but the raster just doesn't completely cover the area (e.g., far north), the array has to be padded to
+    # reach the expected size.
+    # Retries accessing the raster specified number of times in case too many requests to s3 are being made.
+    # https://chatgpt.com/g/g-vK4oPfjfp-coding-assistant/c/68c3235e-a590-832d-bfdc-c1531416c311
+    # and further revised with Claude session 'Failed Coiled tasks diagnosis'
+    last_exception = None
+    for attempt in range(MAX_RETRIES):
+        try:
+
+            # Accessing OGH data in a burst causes fatal errors.
+            # This specifically staggers and slows down requests for OGH data,
+            # per https://chatgpt.com/g/g-p-69399a7fcc808191b337d3fac695447c-afolu-flux-model/c/69446f3d-0fbc-832a-9629-ae5469adeae3
+            if is_OGH_data and attempt == 0:
+                time.sleep(random.uniform(0.0, 0.2))
+
+            # Speeds up accessing the input geotifs from s3 when they are in a folder with lots of files.
+            # The more files in an s3 folder, the longer it takes to access them without this environment variable.
+            # It takes about 9 minutes to access the inputs for a 1x1 deg summative output without this and <1 minute with it.
+            # Per https://chatgpt.com/g/g-vK4oPfjfp-coding-assistant/c/68bb4948-c75c-8331-bdf7-1d892029dc0f
+            with rasterio.Env(aws_session, AWS_REQUEST_PAYER='requester', GDAL_DISABLE_READDIR_ON_OPEN='TRUE'):
+                with rasterio.open(uri) as ds:
+                    window = rasterio.windows.from_bounds(*bounds, ds.transform)
+                    data = ds.read(1, window=window)
+
+                    # Checks if array shape is not what we expect (full chunk size) and pads the array with np.NaN if the array is incomplete.
+                    # Was using 0s before but 0 has meaning and np.NaN doesn't.
+                    # Per https://chatgpt.com/c/67dcb99b-edb8-800a-abd8-f718de76043c
+                    if data.shape != expected_shape:
+                        original_shape = data.shape
+
+                        # Necessary for OGH vegetation height data. Otherwise, it errors because of a type issue.
+                        # This is outside the OGH veg height extent.
+                        # Per Claude session 'Quick task completion analysis'
+                        fill_value = np.nan if np.issubdtype(np.dtype(numpy_dtype), np.floating) else 0
+                        padded_data = np.full(expected_shape, fill_value, dtype=numpy_dtype)
+
+                        # Calculates offset in pixels relative to chunk
+                        row_offset = max(0, int(window.row_off))
+                        col_offset = max(0, int(window.col_off))
+                        rows, cols = data.shape
+                        end_row = min(row_offset + rows, chunk_length_pixels)
+                        end_col = min(col_offset + cols, chunk_length_pixels)
+
+                        # Fills the correct slice of the padded array
+                        padded_data[row_offset:end_row, col_offset:end_col] = data[:end_row - row_offset, :end_col - col_offset]
+
+                        data = padded_data
+                        status = f"padded {bounds_str} for {uri} from {original_shape} to {expected_shape} with data_type {data_type}/{numpy_dtype}"
+
+                    else:
+                        status = f"success- {bounds_str} for {uri} complete, no padding needed"
+
+            # If previous attempts failed, log that this attempt succeeded
+            if attempt > 0:
+                lu.print_and_log(f"Succeeded downloading {uri} on attempt {attempt}: {timestr()}", False, logger_worker)
+
+            return data, status
+
+        except rasterio.errors.RasterioIOError as e:
+            # Non-retryable: file doesn't exist or other permanent I/O issue — return zeros
+            if not any(keyword in str(e) for keyword in retryable_keywords):
+                data = np.full(expected_shape, 0, dtype=numpy_dtype)
+                status = f"Can't access dataset {uri} for {bounds_str}. Returning array of all 0s: {e}"
+                return data, status
+            last_exception = e
+
+        except Exception as e:
+            # All other exceptions (WindowError from garbled S3 header reads, etc.) are retried.
+            # If genuinely non-transient, retries will exhaust and raise below.
+            last_exception = e
+
+        # Shared backoff for all retryable exceptions
+        sleep_time = min(30.0, 1.0 * (2 ** attempt)) + random.uniform(0.0, 1.0)
+        lu.print_and_log(f"Error for {uri} on attempt {attempt} ({last_exception}). Retrying in {sleep_time:.2f}s...: {timestr()}", False, logger_worker)
+        time.sleep(sleep_time)
+
+    raise RuntimeError(f"Error persisted after {MAX_RETRIES} retries for {uri}: {timestr()}") from last_exception
+
+
 # Prepares list of chunks to download.
 # Chunks are defined by a bounding box.
 # Revised with https://chatgpt.com/share/e/67bde66c-d9a0-800a-a524-a9ef88c641a2 to return status messages
@@ -900,8 +1032,8 @@ def check_for_tile(download_dict, is_final, logger):
 
 
 # Turns a list of basic output directory names into a list of fully specified directories based on output chunk size, run date, model type, and output years
-def create_output_dir_name_list(dir_list, interval_type, start_year, chunk_size_pixels,
-                                model_type, model_version, model_path_description, output_years, interval_duration,
+def create_output_dir_name_list(dir_list, start_year, chunk_size_pixels,
+                                model_type, model_version, model_path_description, output_years,
                                 run_date, include_full_period_totals, pixel_meaning=None):
 
     # List of directories for outputs
@@ -909,7 +1041,6 @@ def create_output_dir_name_list(dir_list, interval_type, start_year, chunk_size_
 
     # Replaces placeholders in paths with values specific to the run
     dir_list = [path.replace(cn.model_version_type_description_placeholder, f"version_{model_version}__{model_type}__{model_path_description}") for path in dir_list]
-    dir_list = [path.replace("MODEL_INTERVAL_TYPE", interval_type) for path in dir_list]
     dir_list = [path.replace("RUN_DATE", run_date) for path in dir_list]
 
     # Replaces the chunk_size part of the path with global if this is a global aggregation
@@ -958,12 +1089,7 @@ def create_output_dir_name_list(dir_list, interval_type, start_year, chunk_size_
                 output_dir = basic_output.replace('RUNSTART_END', f"{str(start_year)}_{str(output_year)}")
             # For outputs that cover an interval (fluxes)
             else:
-                if interval_type == cn.intervals_five_years:
-                    output_dir = basic_output.replace('START_END', str(output_year))
-                elif interval_type == cn.intervals_annual:
-                    output_dir = basic_output.replace('START_END', str(output_year))
-                else:  # Hybrid model (2000-2024)
-                    output_dir = basic_output.replace('START_END', str(output_year))
+                output_dir = basic_output.replace('START_END', str(output_year))
 
             sample_output_dir = basic_output
             output_full_dirs.append(output_dir)
@@ -971,7 +1097,7 @@ def create_output_dir_name_list(dir_list, interval_type, start_year, chunk_size_
         # Creates the full model period path (2015-ENDYEAR) and adds it to the list of paths.
         # Only used for select outputs.
         if include_full_period_totals:
-            full_model_period_dir = sample_output_dir.replace('START_END', f"{cn.first_model_year_annual}_{cn.last_model_year_annual}")
+            full_model_period_dir = sample_output_dir.replace('START_END', f"{cn.LC_first_year}_{cn.LC_last_year}")
             output_full_dirs.append(full_model_period_dir)
 
     return output_full_dirs
@@ -1027,15 +1153,13 @@ def check_chunk_for_data(required_layers, bounds_str, tile_id, any_or_all, is_fi
             # (at least one chunk has data).
             # The one print statement regardless of whether the model is full-scale or not.
             if min != None:  # if min exists, there must be data in the chunk
-                logger.info(f"flm: Data in chunk {bounds_str}. Proceeding: {timestr()}")
-                print(f"flm: Data in chunk {bounds_str}. Proceeding: {timestr()}")
+                lu.print_and_log(f"Data in chunk {bounds_str}. Proceeding: {timestr()}", False, logger)
                 return True
 
             i += 1
 
         # Printed regardless of whether or not the model is full-scale
-        logger.info(f"flm: No data in chunk {bounds_str} for assessed inputs: {timestr()}")
-        print(f"flm: No data in chunk {bounds_str} for assessed inputs: {timestr()}")
+        lu.print_and_log(f"No data in chunk {bounds_str} for assessed inputs: {timestr()}", False, logger)
         return False
 
     # Checks if ALL of the assessed inputs are present
@@ -1055,15 +1179,12 @@ def check_chunk_for_data(required_layers, bounds_str, tile_id, any_or_all, is_fi
             # Don't need to keep checking chunk for data because at least one input doesn't have data,
             # so not ALL of the inputs exist
             if min == max:
-                # Printed regardless of whether or not the model is full-scale
-                logger.info(f"flm: Chunk {bounds_str} does not exist for {key}. Skipped chunk: {timestr()}")  # The one print statement regardless of whether the model is full-scale or not
-                print(f"flm: Chunk {bounds_str} does not exist for {key}. Skipped chunk: {timestr()}")
+                lu.print_and_log(f"Chunk {bounds_str} does not exist for {key}. Skipped chunk: {timestr()}", False, logger)
                 return False
 
         # If all required inputs are checked (for loop is completed), ALL inputs exist.
         # Printed regardless of whether or not the model is full-scale.
-        logger.info(f"flm: Chunk {bounds_str} has data for all assessed inputs: {timestr()}")  # The one print statement regardless of whether the model is full-scale or not
-        print(f"flm: Chunk {bounds_str} has data for all assessed inputs: {timestr()}")
+        lu.print_and_log(f"Chunk {bounds_str} has data for all assessed inputs: {timestr()}", False, logger)
         return True
 
     else:
@@ -1080,7 +1201,7 @@ def make_tile_footprint_shp(input_dict, no_upload):
     pattern = list(input_dict.values())[0]
 
     # Task properties
-    lu.print_and_log(f"flm: Making tile index shapefile for: {in_folder}: {timestr()}", True, logger_worker)
+    lu.print_and_log(f"Making tile index shapefile for: {in_folder}: {timestr()}", True, logger_worker)
 
     # Folder including s3 key
     s3_in_folder = in_folder
@@ -1211,7 +1332,7 @@ def merge_small_tiles_gdal(s3_name_dict, is_final, no_upload, output_dir=None, s
     # Lists the tile paths for the relevant rasters
     tile_paths = [vsis3_in_folder + filename for filename in filenames_in_focus_area]
 
-    lu.print_and_log(f"flm: Merging small rasters in {tile_id} in {vsis3_in_folder}: {timestr()}", False, logger_worker)
+    lu.print_and_log(f"Merging small rasters in {tile_id} in {vsis3_in_folder}: {timestr()}", False, logger_worker)
 
     # Names the output folder. Same as the input folder but with the dimensions in pixels replaced
     out_folder = re.sub(r'\d+_pixels', f'{cn.full_raster_dims}_pixels', in_folder)
@@ -1524,6 +1645,7 @@ def count_successful_chunks(chunk_list, is_final, main_logger, results):
             main_logger.info(message)
 
     # Print the counts of successful and skipped chunks
+    main_logger.info("")
     main_logger.info(f"Number of 'Success' chunks: {success_count}")
     main_logger.info(f"Number of 'Skipped' chunks: {skipping_chunk_count}")
     main_logger.info(f"Number of 'Error' chunks: {error_chunk_count}")
@@ -1543,12 +1665,15 @@ def count_successful_chunks(chunk_list, is_final, main_logger, results):
 # Also joins ISO from GADM to each entry.
 # Stats calculations adapted from https://chatgpt.com/share/e/5599b6b0-1aaa-4d54-98d3-c720a436dd9a
 # Joining iso adapted from https://chatgpt.com/share/e/6744de08-6b64-800a-b8c4-6a20833f7e3a
-# def calculate_stats(array_per_ha, name, bounds_str, tile_id, in_out, fishnet_iso_df, array_per_pixel=None):
-def calculate_stats(array_per_ha, name, bounds_str, tile_id, in_out, array_per_pixel=None):
+# NoData count from Claude session 'NoData handling for chunk stats and fluxes'
+# The approach for counting pixels is that float layers are using np.NaN for NoData (default argument),
+# but int layers need NoData specified in the calling function (e.g., 255).
+# If a NoData value is supplied, it is used below; otherwise (hopefully only for floats), NaN is used for NoData.
+def calculate_stats(array_per_ha, name, bounds_str, tile_id, in_out, array_per_pixel=None, nodata_val=np.nan):
 
     # Sums the per pixel totals if relevant
     if in_out == 'output_layer' and array_per_pixel is not None:
-        sum_value = np.nansum(array_per_pixel)  # Need nansum because SOC timeseries uses NaN
+        sum_value = float(np.nansum(array_per_pixel))  # Need nansum because SOC timeseries uses NaN
     else:
         sum_value = 'N/A- input layer or no per-pixel array supplied'
 
@@ -1582,8 +1707,11 @@ def calculate_stats(array_per_ha, name, bounds_str, tile_id, in_out, array_per_p
             min_val = float(np.nanmin(array_per_ha))
             mean_val = float(np.nanmean(array_per_ha))
             max_val = float(np.nanmax(array_per_ha))
-            # count_val = np.count_nonzero(~np.isnan(array_per_ha) & (array_per_ha != 0))  # Counts non-0 and non-NaN only
-            count_val = int(np.count_nonzero(~np.isnan(array_per_ha)))  # Counts non-NaN only
+
+            # Counts non-NoData pixels. NaN is always excluded (relevant for float layers).
+            # For integer-dtype layers, NaN doesn't exist, so np.isnan alone silently counts every
+            # pixel as valid -- nodata_val must be passed in explicitly for those layers to count correctly.
+            count_val = count_pixels(array_per_ha, nodata_val)
 
         return {
             'chunk_id': bounds_str,
@@ -1854,7 +1982,7 @@ def compile_1x1_chunk_stats(all_1x1_stats, chunk_shapefile_uri, stage, no_upload
         out_spreadsheet = f'{stage}_1x1_chunk_statistics_{timestr()}.xlsx'
         local_spreadsheet = f"{cn.local_chunk_stats_path}{out_spreadsheet}"
 
-        main_logger.info(f"Writing tile stats to spreadsheet: {timestr()}")
+        main_logger.info(f"Writing tile stats to spreadsheet at {local_spreadsheet}: {timestr()}")
         try:
             with pd.ExcelWriter(local_spreadsheet) as writer:
 
@@ -2280,10 +2408,7 @@ def write_single_geotiff_to_s3(var, year, tile_id, data, no_data_val, transform,
         "BIGTIFF": "YES",  # For geotifs >4 GB
     }
 
-    # Counts non-zero and non-NaN pixels for comparison with 1x1 deg geotifs
-    # valid_pixel_count = int(np.count_nonzero(~np.isnan(data) & (data != 0)))
-    valid_pixel_count = int(np.count_nonzero(~np.isnan(data)))
-    # print("pixel count:", valid_pixel_count)
+    valid_pixel_count = count_pixels(data, no_data_val)
 
     # Writes to temporary file on disk
     with tempfile.NamedTemporaryFile(suffix=".tif", delete=True) as tmpfile:
@@ -2311,6 +2436,23 @@ def write_single_geotiff_to_s3(var, year, tile_id, data, no_data_val, transform,
 
     return valid_pixel_count
 
+# Counts pixels in specified array (1x1 deg or 10x10 deg)
+# Used for calculate_stats for chunk stats and in 10x10 tile pixel counting
+# NaN is always excluded; no_data_val is also excluded when
+# it's a real, non-NaN sentinel (e.g. 0 for this uint8 mask), so integer layers count correctly.
+# Per Claude session 'NoData handling for chunk stats and fluxes'
+def count_pixels(data, no_data_val):
+
+    # Masks float layers to non-NoData; no further masking needed later. Doesn't actually mask int layers; that comes below
+    not_nan_mask = ~np.isnan(data) if np.issubdtype(data.dtype, np.floating) else np.ones(data.shape, dtype=bool)
+
+    # Masks layer if function provided with NoData value (e.g., 255), which should be the case for int layers
+    if no_data_val is not None and not (isinstance(no_data_val, float) and np.isnan(no_data_val)):
+        valid_pixel_count = int(np.count_nonzero(not_nan_mask & (data != no_data_val)))  # Counts pixels for layers with NoData value supplied.
+    else:  # Counts all the pixels in the non-NoData mask. This should only be used on float layers.
+        valid_pixel_count = int(np.count_nonzero(not_nan_mask))
+    return valid_pixel_count
+
 
 # To cache the pixel area zarr once,
 # per https://chatgpt.com/g/g-p-69399a7fcc808191b337d3fac695447c-afolu-flux-model/c/693c4bed-09f0-832c-a6ef-66390c74aa60
@@ -2324,107 +2466,91 @@ def get_pixel_area_store():
     return PIXEL_AREA_STORE
 
 
-# Creates an empty txt file for each chunk in s3.
-# Uses concurrent.futures to parallelize the txt creation. Otherwise, it's very slow.
-# Based on https://chatgpt.com/share/e/67bf0fd9-7cb0-800a-8666-2becd97d45a7
-# Uses ThreadPoolExecutor and `as_completed()` to avoid blocking.
-def create_s3_task_files(stage, chunk_list):
+# Builds the S3 prefix that groups this run's per-chunk JSONs: descriptor/run_datetime
+# Per Claude session 'Vegetation model chunk stats checkpointing'
+def get_chunk_stats_prefix(descriptor, run_datetime):
+    return f"{cn.s3_chunk_stats_path}per_chunk_json/{descriptor}/{run_datetime}/"
 
-    s3 = boto3.client("s3")
+# Lists chunk IDs that already have a stats JSON written under this run's prefix
+# Per Claude session 'Vegetation model chunk stats checkpointing'
+def list_completed_chunk_ids(bucket, prefix):
 
-    # Uploads a single task file to S3.
-    def upload_task_file(chunk):
-
-        chunk_id_str = boundstr(chunk)  # Converts chunk ID to string
-        tile_id = xy_to_tile_id(chunk[0], chunk[3])
-        key = f"{cn.progress_tracking_path}pending_{tile_id}_{chunk_id_str}_{stage}.txt"
-
-        try:
-            s3.put_object(Bucket=cn.short_bucket_prefix, Key=key, Body="")
-            return f"Created: {key}"
-        except Exception as e:
-            return f"Error creating task file {key}: {e}"
-
-    # Uses ThreadPoolExecutor for parallel uploads
-    max_workers = min(100, len(chunk_list))  # Limits workers to 100 or chunk count
-
-    start_time = time.time()
-
-    with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
-        future_to_chunk = {executor.submit(upload_task_file, chunk): chunk for chunk in chunk_list}
-
-        for future in concurrent.futures.as_completed(future_to_chunk):
-            result = future.result()
-            # print(result)  # Print each upload result in real-time
-
-    elapsed_time = time.time() - start_time
-    print(f"Created task tracking files in {cn.progress_tracking_path} in {elapsed_time:.2f} seconds")
+    s3_client = boto3.client("s3")
+    paginator = s3_client.get_paginator("list_objects_v2")
+    pattern = re.compile(r"^chunk_(.+)\.json$")
+    completed = set()
+    for page in paginator.paginate(Bucket=bucket, Prefix=prefix):
+        for obj in page.get("Contents", []):
+            if obj["Size"] == 0:  # Ignores objects that have no size (no data in them)-- they aren't valid and should be repeated
+                continue
+            filename = obj["Key"].rsplit("/", 1)[-1]  # just "chunk_-63_-24_-62_-23.json"
+            m = pattern.match(filename)
+            if m:
+                completed.add(m.group(1))
+    return completed
 
 
-# Renames the tracking file from 'pending' to 'in_progress' when a task starts
-def rename_s3_task_file(stage, chunk_id, new_status, is_final, logger_worker):
-
-    s3 = boto3.client("s3")
-    chunk_id_str = boundstr(chunk_id)  # Converts chunk ID to string
-    tile_id = xy_to_tile_id(chunk_id[0], chunk_id[3])
-
-    # Iterates through the task status prefixes to find the status of the specific chunk .
-    # Order of statuses matters: first one found is renamed.
-    for prefix in cn.possible_task_statuses:
-        old_key = f"{cn.progress_tracking_path}{prefix}{tile_id}_{chunk_id_str}_{stage}.txt"
-        new_key = f"{cn.progress_tracking_path}{new_status}{tile_id}_{chunk_id_str}_{stage}.txt"
-
-        # Retries renaming of task files in case there's a burst of renaming like at the start of the cluster
-        # Per Claude session 'Quick task completion analysis'
-        for attempt in range(5):
-            try:
-                s3.copy_object(Bucket=cn.short_bucket_prefix, CopySource={'Bucket': cn.short_bucket_prefix, 'Key': old_key}, Key=new_key)
-                s3.delete_object(Bucket=cn.short_bucket_prefix, Key=old_key)
-                return
-            except ClientError as e:
-                code = e.response["Error"]["Code"]
-                if code == "NoSuchKey":
-                    break  # File not at this prefix; try next prefix
-                elif code in ("SlowDown", "503", "RequestLimitExceeded"):
-                    sleep_time = min(30, 1.0 * (2 ** attempt)) + random.uniform(0.0, 1.0)
-                    time.sleep(sleep_time)
-                    continue  # Retry same prefix
-                else:
-                    print(f"Error renaming task file {old_key}: {e}")
-                    return
-            except Exception as e:
-                print(f"Error renaming task file {old_key}: {e}")
-                return
-
-    lu.print_and_log(f"No existing task file found for chunk {chunk_id}. Skipping rename.", is_final, logger_worker)
+# Writes one chunk's stats (list of dicts, one per input/output layer) to its own S3 JSON
+# Per Claude session 'Vegetation model chunk stats checkpointing'
+def write_chunk_stats_to_s3(chunk_stats, chunk_id, bucket, prefix):
+    s3_client = boto3.client("s3")
+    key = f"{prefix}chunk_{chunk_id}.json"
+    s3_client.put_object(Bucket=bucket, Key=key, Body=json.dumps(chunk_stats).encode("utf-8"))
 
 
-# Deletes the tracking txt file from S3 when a task is completed
-def delete_s3_task_file(stage, chunk_id, is_final, logger_worker):
+# Reads every chunk's JSON back from this run's prefix and flattens into one list,
+# so the final aggregate reflects every chunk ever completed under this run_datetime,
+# not just the chunks that ran in this particular invocation
+# Per Claude session 'Vegetation model chunk stats checkpointing'
+def load_all_chunk_stats_from_s3(bucket, prefix):
+    s3_client = boto3.client("s3")
+    paginator = s3_client.get_paginator("list_objects_v2")
+    all_stats = []
+    for page in paginator.paginate(Bucket=bucket, Prefix=prefix):
+        for obj in page.get("Contents", []):
+            if obj["Size"] == 0:
+                continue
+            response = s3_client.get_object(Bucket=bucket, Key=obj["Key"])
+            all_stats.extend(json.loads(response["Body"].read()))
+    return all_stats
 
-    s3 = boto3.client("s3")
-    chunk_id_str = boundstr(chunk_id)  # Converts chunk ID to string
-    tile_id = xy_to_tile_id(chunk_id[0], chunk_id[3])
 
-    # Iterates through the task status prefixes to find the status of the specific chunk
-    for prefix in cn.possible_task_statuses:
-        key = f"{cn.progress_tracking_path}{prefix}{tile_id}_{chunk_id_str}_{stage}.txt"
+# Determines whether this is a new run or a resumption of a run,
+# and, if the latter, how many chunks are completed and how many remain.
+# Per Claude session 'Vegetation model chunk stats checkpointing'
+def determine_if_new_run(chunk_list, resume_run_datetime, stage, main_logger):
+    # Resolves which run this is (new vs. resumed) and where its chunk-stat JSONs live/go
+    if resume_run_datetime:
+        run_datetime = resume_run_datetime
+        main_logger.info(f"Resuming run: {run_datetime}")
+    else:
+        run_datetime = datetime.now().strftime('%Y%m%d_%H%M%S')
+        main_logger.info(f"Starting new run: {run_datetime}")
 
-        try:
-            s3.delete_object(Bucket=cn.short_bucket_prefix, Key=key)
-            # print(f"Deleted: {key}")
-            deleted = True  # Marks that at least one file was deleted
-        except s3.exceptions.ClientError as e:
-            if e.response["Error"]["Code"] == "NoSuchKey":
-                continue  # Moves to the next possible file if a file with that status doesn't exist
-            else:
-                # print(f"Error deleting task file {key}: {e}")
-                return  # Exit if there's a real error
+    chunk_stats_prefix = get_chunk_stats_prefix(stage, run_datetime)
+    main_logger.info(f"Chunk stats S3 prefix: s3://{cn.short_bucket_prefix}/{chunk_stats_prefix}")
 
-    # Logs if no files were deleted
-    if not deleted:
+    completed_chunk_ids = list_completed_chunk_ids(cn.short_bucket_prefix, chunk_stats_prefix)
+    remaining_chunk_list = [c for c in chunk_list if boundstr(c) not in completed_chunk_ids]
 
-        lu.print_and_log(f"No task file found for chunk {chunk_id}. Nothing to delete.", is_final, logger_worker)
+    main_logger.info(f"Already completed under this run_datetime ({run_datetime}): {len(completed_chunk_ids)}")
+    main_logger.info(f"Remaining to process in {run_datetime}: {len(remaining_chunk_list)} out of {chunk_list}")
+
+    return chunk_stats_prefix, remaining_chunk_list
+
+
+# Elementwise sum of same-shape float32 arrays that treats NaN as "no contribution" rather than
+# propagating it. Only returns NaN at a pixel where every input array is NaN there.
+# This matters because emissions and removals (or CO2 and non-CO2 emissions) can independently be
+# NoData for structural reasons even when the other component is a real value for that same pixel --
+# plain addition would turn that real value into NoData too.
+# Per Claude session 'NoData handling for chunk stats and fluxes'
+def combine_treating_nan_as_absent(*arrays):
+    stacked = np.stack(arrays)
+    all_nan = np.all(np.isnan(stacked), axis=0)
+    combined = np.nansum(stacked, axis=0).astype('float32')
+    combined[all_nan] = np.nan
+    return combined
 
 
 def gdal_vrt_progress(pct, message, data):
@@ -2466,7 +2592,7 @@ def mosaic_tiles_to_global(var_name, year_idx, first_tiles_to_process, base_path
     elif "SOC_gain" in var_name:
         year = cn.SOC_change_intervals[year_idx]
     else:  # Vegetation timeseries
-        year = cn.interval_end_years_annual[year_idx]
+        year = cn.veg_outputs_years[year_idx]
 
     # Establishes year/year range and units for dataset
     if "density" in var_name:  # Vegetation or SOC
@@ -2605,47 +2731,27 @@ def build_vrt_gdal_local(raw_raster_paths_list_s3, output_vrt_s3):
     gdal.BuildVRT(output_vrt_vsis3, raw_raster_paths_list_vsis3)
 
     #Check that s3 file exists
-    check_s3_file_created(output_vrt_s3)
-
-# Checks if a VRT already exists in s3
-# https://chatgpt.com/g/g-vK4oPfjfp-coding-assistant/c/67dc3f96-40f0-800a-9c89-2895c332bd01
-def vrt_exists_in_s3(output_vrt_s3):
-
-    s3 = boto3.client("s3")
-
-    # Parse the S3 path
-    s3_path_parts = output_vrt_s3.replace("s3://", "").split("/", 1)
-    bucket_name = s3_path_parts[0]
-    object_key = s3_path_parts[1]
-
-    try:
-        # Check if the file exists in S3
-        s3.head_object(Bucket=bucket_name, Key=object_key)
-        return True  # File exists
-    except s3.exceptions.ClientError as e:
-        if e.response["Error"]["Code"] == "404":
-            return False  # File does not exist
-        else:
-            raise  # Some other error occurred
+    exists_in_s3(output_vrt_s3)
 
 
 # Function to build a VRT using GDAL using tmp dir as intermediate step to download input files and build VRT
 # raw_raster_paths_list_s3 = list of s3 paths (with "s3://" prefix) to all raw raster used as input for the build VRT step
 # output_vrt_s3 = s3 path (with "s3://" prefix) where vrt is saved to
-def build_vrt_gdal_coiled(raw_raster_paths_list_s3, output_vrt_s3, local_vrt, main_logger):
+def build_vrt_gdal_coiled(raw_raster_paths_list_s3, output_vrt_s3, local_vrt):
+    os.environ["GDAL_DISABLE_READDIR_ON_OPEN"] = "TRUE"
 
     logger_worker = lu.setup_logging_worker()
 
     # Check if the VRT file already exists in S3
-    if vrt_exists_in_s3(output_vrt_s3):
-        return main_logger.info(f"VRT file already exists in S3: {output_vrt_s3}. Skipping creation.")
+    if exists_in_s3(output_vrt_s3):
+        lu.print_and_log(f"VRT file already exists in S3: {output_vrt_s3}. Skipping creation.", False, logger_worker)
+        return
     vsis3_paths = []
     for s3_path in raw_raster_paths_list_s3:
         vsis3_path = s3_path.replace("s3://", "/vsis3/")
         vsis3_paths.append(vsis3_path)
 
     # Use GDAL to build the VRT
-    # gdal.BuildVRT(local_vrt, "/vsis3/gfw2-data/climate/ESA_CCI_biomass/v5_01/2015/AGB/raw/N00E010_ESACCI-BIOMASS-L4-AGB-MERGED-100m-2015-fv5.0.tif")
     gdal.BuildVRT(local_vrt, vsis3_paths)
     lu.print_and_log(f"Built {local_vrt}: {timestr('time')}", True, logger_worker)
 
@@ -2653,37 +2759,34 @@ def build_vrt_gdal_coiled(raw_raster_paths_list_s3, output_vrt_s3, local_vrt, ma
     try:
         vrt_dataset = rasterio.open(local_vrt)
     except rasterio.errors.RasterioIOError:
-        print("Error: VRT file not found or invalid.")
-        exit()
+        raise RuntimeError("Error: VRT file not found or invalid.")
 
     if vrt_dataset.count == 0:
-        print("VRT has no data or invalid sources.")
-        exit()
+        raise RuntimeError("Error: VRT has no data or invalid sources.")
     else:
         lu.print_and_log("VRT contains data.", True, logger_worker)
 
     if vrt_dataset.bounds:
         lu.print_and_log("VRT contains data or has valid metadata.", True, logger_worker)
     else:
-        print("VRT has no data or invalid metadata.")
-        exit()
+        raise RuntimeError("Error: VRT has no data or invalid metadata.")
 
     vrt_dataset.close()
 
-    #Upload to s3
+    # Upload to s3
     upload_s3_file(output_vrt_s3, local_vrt)
 
-    #If successfully uploaded, delete local vrt
-    if check_s3_file_created(output_vrt_s3):
-        #Delete local VRT file     #TODO create a microservice to do this instead of repeating code in multiple functions
+    # If successfully uploaded to s3, delete local vrt #TODO create a microservice to do this instead of repeating code in multiple functions
+    if exists_in_s3(output_vrt_s3):
+        lu.print_and_log(f"File uploaded to S3: {output_vrt_s3}", False, logger_worker)
         try:
             os.remove(local_vrt)
             if not os.path.exists(local_vrt):
-                main_logger.info(f"Deleted local VRT file: {local_vrt}")
+                lu.print_and_log(f"Deleted local VRT file: {local_vrt}", False, logger_worker)
             else:
-                main_logger.warning(f"Failed to delete local VRT file: {local_vrt}")
+                lu.print_and_log(f"Failed to delete local VRT file: {local_vrt}", False, logger_worker)
         except Exception as e:
-            main_logger.warning(f"Error deleting local VRT file: {local_vrt} — {e}")
+            lu.print_and_log(f"Error deleting local VRT file: {local_vrt} — {e}", False, logger_worker)
 
 
 # Function to read a VRT from S3 using GDAL and vsis3
@@ -2738,7 +2841,7 @@ def warp_to_hansen_local(source_raster_s3_path, output_raster_s3_path, xmin, ymi
         gdal.Warp(output_gdal_path, source_gdal_path, options=options)
 
         # Check that file exists
-        check_s3_file_created(output_raster_s3_path)
+        exists_in_s3(output_raster_s3_path)
 
     else:
         raise RuntimeError(f"Failed to open VRT: {source_gdal_path}")

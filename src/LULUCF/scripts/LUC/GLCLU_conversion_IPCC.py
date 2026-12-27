@@ -86,15 +86,15 @@ def get_sdpt_status(sdpt_type):
 # Checks if an oil palm planting year transition happens in the timeseries.
 def has_planting_transition(lu_dict):
     planting_year = lu_dict.get("planting_year", 0)
-    return (planting_year > min(cn.years_annual) and planting_year <= max(cn.years_annual))
+    return (planting_year > min(cn.LC_years) and planting_year <= max(cn.LC_years))
 
 # Gets oil palm planting year index in timeseries.
 def planting_idx(planting_year):
-    if planting_year <= min(cn.years_annual):
+    if planting_year <= min(cn.LC_years):
         return 0
-    if planting_year > max(cn.years_annual):
+    if planting_year > max(cn.LC_years):
         return None
-    return int(planting_year - min(cn.years_annual))
+    return int(planting_year - min(cn.LC_years))
 
 # Checks if there was TCL up to 5 years before oil palm planting year. If so, considered F->C transition.
 def tcl_prior_to_planting(tcl_year, planting_year):
@@ -459,7 +459,7 @@ def apply_extent_rules(lu_dict):
     # Get oil palm planting year
     crop_extent = lu_dict["sdpt_tree_crop"] or lu_dict["sdpt_oil_palm"]
     planting_year = lu_dict.get("planting_year", 0)
-    planting_later = planting_year > min(cn.years_annual)
+    planting_later = planting_year > min(cn.LC_years)
 
     # Crop is highest priority and extents are applied in this order: pre-2000 oil palm plantation -> Descals oil palm -> SDPT tree crop
     if lu_dict["pre_2000_plantation"]:
@@ -1045,7 +1045,7 @@ def apply_regex_rules(tokens, node_codes, driver, tcl_year, pre_2000_plantation,
         "node_codes": node_codes,
         "driver": driver,
         "tcl_year": tcl_year,
-        "tcl_prior": (tcl_year != 0 and tcl_year <= min(cn.years_annual)),  # convert to bool
+        "tcl_prior": (tcl_year != 0 and tcl_year <= min(cn.LC_years)),  # convert to bool
         "pre_2000_plantation": (pre_2000_plantation == 1),
         "planting_year": planting_year,
         "sdpt_oil_palm": (sdpt_oil_palm == 1),
@@ -1392,7 +1392,6 @@ def calculate_and_upload_IPCC_land_use(bounds, download_dict_with_data_types, is
     process = psutil.Process(os.getpid())
     logger_worker = lu.setup_logging_worker()
     chunk_start_time = time.time()
-    uu.rename_s3_task_file(stage, bounds, "preprocessing_", is_large_run, logger_worker)
 
     bounds_str = uu.boundstr(bounds)  # [8, -1, 9, 0] to 8_-1_9_0
     tile_id = uu.xy_to_tile_id(bounds[0], bounds[3])  # YYN/S_XXXE/W
@@ -1438,7 +1437,6 @@ def calculate_and_upload_IPCC_land_use(bounds, download_dict_with_data_types, is
 
     ### Part 3: IPCC land use assignment
     lu.print_and_log(f"Assigning IPCC land use in {bounds_str} in {tile_id}: {uu.timestr()}",False, logger_worker)
-    uu.rename_s3_task_file(stage, bounds, "calculating_", is_large_run, logger_worker)
     ipcc_start = time.time()
 
     out_dict = IPCC_land_use(layers)
@@ -1477,8 +1475,6 @@ def calculate_and_upload_IPCC_land_use(bounds, download_dict_with_data_types, is
 
 
     ### Part 6: Saves numpy arrays as rasters and uploads to s3
-
-    uu.rename_s3_task_file(stage, bounds, "uploading_", is_large_run, logger_worker)
 
     # Only saves arrays to geotifs and uploads them to s3 if enabled
     if no_upload == False:
@@ -1521,26 +1517,14 @@ def calculate_and_upload_IPCC_land_use(bounds, download_dict_with_data_types, is
             # Dictionary with metadata for each array
             out_dict[key] = [value, data_type, out_pattern, year_range, s3_path_without_bucket]
 
-        # Converts output numpy arrays to local rasters and puts them in a list of files to upload in parallel
-        upload_tasks = uu.save_and_upload_small_raster_set(bounds, chunk_length_pixels, tile_id, bounds_str, out_dict, is_large_run, logger_worker, out_no_data_val)
-
-        lu.print_and_log(f"Upload tasks created for {bounds_str} in {tile_id}. Uploading now: {uu.timestr()}", False, logger_worker)
-
-        # Execute uploads in parallel
-        with ThreadPoolExecutor(max_workers=5) as executor:
-            executor.map(lambda args: uu.upload_raster_to_s3(*args), upload_tasks)
+        uu.save_and_upload_small_raster_set(bounds, chunk_length_pixels, tile_id, bounds_str, out_dict, is_large_run, logger_worker, out_no_data_val, max_workers=15)
 
         lu.print_and_log(f"Uploads completed for {bounds_str} in {tile_id} using {cn.IPCC_outputs_path}: {uu.timestr()}", is_large_run, logger_worker)
-
-        del upload_tasks
         gc.collect()
 
     chunk_end_time = time.time()
     lu.print_and_log(f"{bounds_str} took {round(chunk_end_time - chunk_start_time)} seconds: {uu.timestr()}", False, logger_worker)
     return_message = f"Success for {bounds_str}: {uu.timestr()}"
-
-    # Removes task tracking file from S3 once task is successful
-    uu.delete_s3_task_file(stage, bounds, is_large_run, logger_worker)
 
     out_dict.clear()
     del out_dict
@@ -1597,8 +1581,8 @@ def main(cluster_name, run_date, run_local=False, no_stats=False, no_log=False, 
     model_type = 'standard_model'
 
     # Determines if arguments for start and end year are valid
-    start_year = cn.first_model_year_annual
-    end_year = cn.last_model_year_annual
+    start_year = cn.LC_first_year
+    end_year = cn.LC_last_year
 
     # Connects to Coiled cluster if not running locally and the named cluster exists
     cluster, client, run_local = uu.connect_to_Coiled_cluster(cluster_name, run_local)
@@ -1673,11 +1657,11 @@ def main(cluster_name, run_date, run_local=False, no_stats=False, no_log=False, 
     }
 
     # GLCLU timeseries
-    for year in cn.years_annual:
+    for year in cn.LC_years:
         download_dict[f"{cn.land_cover_pattern}_{year}"] = f"{cn.land_cover_annual_path}{year}/{sample_tile_id}.tif"
 
     # GPW grassland extent timeseries
-    for year in cn.years_annual:
+    for year in cn.LC_years:
         download_dict[f"{cn.GPW_extent_processed_pattern}_{year}"] = f"{cn.GPW_extent_processed_dir}{year}/{sample_tile_id}_{cn.GPW_extent_processed_pattern}_{year}.tif"
 
     # GMW mangrove extent timeseries
@@ -1700,11 +1684,11 @@ def main(cluster_name, run_date, run_local=False, no_stats=False, no_log=False, 
         main_logger.info(f"  {key}: {value}")
 
     # Creates a list of output directories for all outputs
-    class_node_output_dirs = uu.create_output_dir_name_list( [cn.IPCC_class_dir, cn.IPCC_node_dir], interval_type,
-                                                             start_year, chunk_size_pixels, model_type, cn.IPCC_LU_version,
-                                                             stage, cn.years_annual, interval_year_diff_list, run_date, False)
+    class_node_output_dirs = uu.create_output_dir_name_list([cn.IPCC_class_dir, cn.IPCC_node_dir], interval_type,
+                                                            start_year, chunk_size_pixels, model_type, cn.IPCC_LU_version,
+                                                            stage, cn.LC_years, interval_year_diff_list, run_date, False)
 
-    change_years = [f"{a}_{b}" for a, b in zip(cn.years_annual[:-1], cn.years_annual[1:])]
+    change_years = [f"{a}_{b}" for a, b in zip(cn.LC_years[:-1], cn.LC_years[1:])]
     change_output_dirs = uu.create_output_dir_name_list( [cn.IPCC_change_dir], interval_type, start_year, chunk_size_pixels,
                                                          model_type, cn.IPCC_LU_version, stage,
                                                          change_years, interval_year_diff_list, run_date, False)
@@ -1723,8 +1707,8 @@ def main(cluster_name, run_date, run_local=False, no_stats=False, no_log=False, 
     output_dir_list_10x10 = None
 
     if make_10x10_outputs:
-        class_node_output_dirs_10x10 = uu.create_output_dir_name_list( [cn.IPCC_class_dir, cn.IPCC_node_dir], interval_type, start_year, cn.full_raster_dims,
-                                            model_type, cn.IPCC_LU_version, stage, cn.years_annual, interval_year_diff_list, run_date, False)
+        class_node_output_dirs_10x10 = uu.create_output_dir_name_list([cn.IPCC_class_dir, cn.IPCC_node_dir], interval_type, start_year, cn.full_raster_dims,
+                                                                      model_type, cn.IPCC_LU_version, stage, cn.LC_years, interval_year_diff_list, run_date, False)
         change_output_dirs_10x10 = uu.create_output_dir_name_list([cn.IPCC_change_dir], interval_type, start_year, cn.full_raster_dims,
                                             model_type, cn.IPCC_LU_version, stage, change_years, interval_year_diff_list, run_date, False)
         summary_dir_10x10 = (cn.IPCC_summary_dir .replace("RUN_DATE", run_date) .replace("CHUNK_SIZE", str(cn.full_raster_dims)))
@@ -1739,8 +1723,8 @@ def main(cluster_name, run_date, run_local=False, no_stats=False, no_log=False, 
     outputs_to_zarr = [cn.IPCC_class_pattern, cn.IPCC_node_pattern, cn.IPCC_change_pattern, cn.IPCC_summary_pattern]
     raw_mega_zarr_path = None
     if create_zarr:
-        raw_mega_zarr_path = zu.create_zarr_path(cn.IPCC_outputs_path_mega_zarr, cn.chunk_dims, interval_type, model_type,
-                        cn.IPCC_LU_version.replace(".", "_"), "global", run_date, main_logger)
+        raw_mega_zarr_path = zu.create_zarr_path(cn.IPCC_outputs_path_mega_zarr, cn.chunk_dims, "global", run_date,
+                                                 model_type, interval_type, cn.IPCC_LU_version.replace(".", "_"))
 
         zu.initialize_ipcc_global_zarr(raw_mega_zarr_path, (1, cn.chunk_dims, cn.chunk_dims), main_logger, fill_value=0)
 
@@ -1768,7 +1752,6 @@ def main(cluster_name, run_date, run_local=False, no_stats=False, no_log=False, 
     for i, chunk_batch in enumerate(chunk_batches):
         main_logger.info(f"Processing batch {i + 1}/{len(chunk_batches)} ({len(chunk_batch)} chunks): {uu.timestr()}")
         main_logger.info("Creating batch task txts in s3...")
-        uu.create_s3_task_files(stage, chunk_batch)
 
         if run_local:
             batch_results = [calculate_and_upload_IPCC_land_use(chunk, download_dict_with_data_types, True, no_upload, output_dir_list_1x1, stage, no_stats, create_zarr, raw_mega_zarr_path)

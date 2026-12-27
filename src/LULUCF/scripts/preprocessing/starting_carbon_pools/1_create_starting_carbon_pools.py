@@ -2,40 +2,42 @@
 Run from /mnt/c/GIS/git/AFOLU_GHG_flux_model/
 
 Local:
-python -m src.LULUCF.scripts.preprocessing.starting_carbon_pools.1_create_starting_carbon_pools -bb 116 -3 116.25 -2.75 -cs 0.25 --run_local --no_stats --no_upload --year 2015
+python -m src.LULUCF.scripts.preprocessing.starting_carbon_pools.1_create_starting_carbon_pools -bb 116 -3 116.25 -2.75 -cs 0.25 --run_local --no_stats --no_upload 
 
 Needs 8GB Coiled workers with 1 thread for 1x1 deg chunks; 4GB workers are too small.
 
 Coiled small test:
 python -m src.utilities.create_cluster -n 1 -t 1 -m 8 -cn starting_carbon_pools
-python -m src.LULUCF.scripts.preprocessing.starting_carbon_pools.1_create_starting_carbon_pools -cn starting_carbon_pools -bb 23 -4 24 -3 -cs 1  --create_zarr -mt standard -mpd test_23_-4_24_-3 --year 2015
+python -m src.LULUCF.scripts.preprocessing.starting_carbon_pools.1_create_starting_carbon_pools -cn starting_carbon_pools -bb 23 -4 24 -3 -cs 1 -mt standard -mpd test_box  --create_zarr 
 
 Coiled shapefile test:
 python -m src.utilities.create_cluster -n 1 -t 1 -m 8 -cn starting_carbon_pools
-python -m src.LULUCF.scripts.preprocessing.starting_carbon_pools.1_create_starting_carbon_pools -cn starting_carbon_pools --create_zarr -mt standard -mpd test_feature --year 2015 -cshp s3://gfw2-data/climate/AFOLU_flux_model/fishnet_1x1deg/20250429/fishnet_GADM41_1x1deg__spatial_join_intersect__20250428__center_in.shp -f 1
-
-Full run 2000 (using 200 workers seems to overload requests to s3):
-python -m src.utilities.create_cluster -n 100 -t 1 -m 8 -cn starting_carbon_pools
-python -m src.LULUCF.scripts.preprocessing.starting_carbon_pools.1_create_starting_carbon_pools -cn starting_carbon_pools --create_zarr -mt standard -mpd global --year 2000 -cshp s3://gfw2-data/climate/AFOLU_flux_model/fishnet_1x1deg/20250429/fishnet_GADM41_1x1deg__spatial_join_intersect__20250428__center_in.shp -ln "This is intended to be the definitive global run for carbon pool 2000 creation using ESA CCI AGB v6, raw and adjusted versions."
+python -m src.LULUCF.scripts.preprocessing.starting_carbon_pools.1_create_starting_carbon_pools -cn starting_carbon_pools --create_zarr -mt standard -mpd test_area -cshp s3://gfw2-data/climate/AFOLU_flux_model/fishnet_1x1deg/20250429/fishnet_GADM41_1x1deg__spatial_join_intersect__20250428__center_in.shp -f 1
 
 Full run 2015 (using 200 workers seems to overload requests to s3):
 python -m src.utilities.create_cluster -n 100 -t 1 -m 8 -cn starting_carbon_pools
-python -m src.LULUCF.scripts.preprocessing.starting_carbon_pools.1_create_starting_carbon_pools -cn starting_carbon_pools --create_zarr -mt standard -mpd global --year 2015 -cshp s3://gfw2-data/climate/AFOLU_flux_model/fishnet_1x1deg/20250429/fishnet_GADM41_1x1deg__spatial_join_intersect__20250428__center_in.shp -ln "This is intended to be the definitive global run for carbon pool 2015 creation using ESA CCI AGB v6, raw and adjusted versions."
+python -m src.LULUCF.scripts.preprocessing.starting_carbon_pools.1_create_starting_carbon_pools -cn starting_carbon_pools --create_zarr -mt standard -mpd global -cshp s3://gfw2-data/climate/AFOLU_flux_model/fishnet_1x1deg/20250429/fishnet_GADM41_1x1deg__spatial_join_intersect__20250428__center_in.shp -ln "This is intended to be the definitive global run for carbon pool 2015 creation using ESA CCI AGB v6, raw and adjusted versions."
 
 Test run 2015 for sensitivity analysis:
 python -m src.utilities.create_cluster -n 1 -t 1 -m 8 -cn starting_carbon_pools__Ctrees
-python -m src.LULUCF.scripts.preprocessing.starting_carbon_pools.1_create_starting_carbon_pools -cn starting_carbon_pools__Ctrees -mt ctrees_starting_AGC -bb -80 30 -70 40 -cs 1 --create_zarr -mpd test_box --year 2015
+python -m src.LULUCF.scripts.preprocessing.starting_carbon_pools.1_create_starting_carbon_pools -cn starting_carbon_pools__Ctrees -mt ctrees_starting_AGC -bb -80 30 -70 40 -cs 1 --create_zarr -mpd test_box 
 
 Full run 2015 for sensitivity analysis:
 python -m src.utilities.create_cluster -n 100 -t 1 -m 8 -cn starting_carbon_pools__Ctrees
-python -m src.LULUCF.scripts.preprocessing.starting_carbon_pools.1_create_starting_carbon_pools -cn starting_carbon_pools__Ctrees -mt ctrees_starting_AGC --create_zarr -mpd global --year 2015 -cshp s3://gfw2-data/climate/AFOLU_flux_model/fishnet_1x1deg/20250429/fishnet_GADM41_1x1deg__spatial_join_intersect__20250428__center_in.shp -ln "This is intended to be the definitive global run for carbon pool 2015 creation using Ctrees."
+python -m src.LULUCF.scripts.preprocessing.starting_carbon_pools.1_create_starting_carbon_pools -cn starting_carbon_pools__Ctrees -mt ctrees_starting_AGC --create_zarr -mpd global -cshp s3://gfw2-data/climate/AFOLU_flux_model/fishnet_1x1deg/20250429/fishnet_GADM41_1x1deg__spatial_join_intersect__20250428__center_in.shp -ln "This is intended to be the definitive global run for carbon pool 2015 creation using Ctrees."
 
 To create a vrt of the 10x10 deg outputs, do:
 aws s3 ls s3://gfw2-data/climate/ESA_CCI_biomass/v5_01/2015/year_2015_derived_carbon_pools/litter_C_density_MgC_ha/40000_pixels/ --recursive | grep .tif$ | awk '{print "/vsis3/gfw2-data/"$4}' > litter_C_2015_file_list.txt
 gdalbuildvrt -input_file_list litter_C_2015_file_list.txt deadwood_C2015_mosaic.vrt
 
+NoData is np.nan, but that's only used for GLAD ocean and NoData codes.
+All other GLAD classes (including inland water and built-up) get density of 0 if no carbon detected.
+This should help differentiate areas that couldn't possibly have carbon (ocean) from areas that could
+conceivably have carbon (any land and inland water).
+
+#TODO Add adaptive scaling so workers shut down as they are no longer needed (as in summative LULUCF script, added in Claude session 'LULUCF 30-m outputs script')
 TODO Correct starting BGC, deadwood C and litter C for oil palm. Those are currently using natural forest ratios but should use oil palm specifically (Mokany et al for BGC, 0 for deadwood and litter). Make sure veg flux calcs are consistent with this.
-TODO: Step 5, writing outputs to pre-existing global mega-zarr, didnt work for Ctrees. The zarr is initialized with names like carbon_density__AGC__raw__MgC_ha_2015 but populate_zarr() expects core patterns like carbon_density__AGC__raw__MgC because it calls add_units_year_to_pattern() internally before looking up zarr arrays.
+TODO: Step 5, writing outputs to pre-existing global zarr, didnt work for Ctrees. The zarr is initialized with names like carbon_density__AGC__raw__MgC_ha_2015 but populate_zarr() expects core patterns like carbon_density__AGC__raw__MgC because it calls add_units_year_to_pattern() internally before looking up zarr arrays.
 """
 
 import argparse
@@ -50,7 +52,6 @@ import fsspec
 import math
 import xarray as xr
 import resource
-from concurrent.futures import ThreadPoolExecutor
 
 from dask.distributed import print
 from numba import jit
@@ -104,7 +105,7 @@ def create_starting_C_densities(in_dict_uint8, in_dict_uint16, in_dict_int16,
     # Counts how many times each pixel experiences tall vegetation loss during the model,
     # so that starting carbon density can be adjusted.
     # List of arrays of height in the chunk for each year
-    model_years = list(range(cn.first_model_year_annual, cn.last_model_year_annual + 1))
+    model_years = list(range(cn.LC_first_year, cn.LC_last_year + 1))
     vegetation_heights_block = [
         in_dict_uint8[f"{cn.vegetation_height_pattern}_{model_year}"]
         for model_year in model_years
@@ -283,22 +284,22 @@ def create_starting_C_densities(in_dict_uint8, in_dict_uint16, in_dict_int16,
             if (veg_height_cell >= cn.tree_threshold) or (mangrove_pixel == True):
 
                 # When tall veg pixels had TCL before model start, starting C densities are adjusted
-                if (TCL_cell > 0) and (TCL_cell < (cn.first_model_year_annual-2000)):
-                    years_of_regrowth = math.floor(((cn.first_model_year_annual-2000)-TCL_cell)/2)
+                if (TCL_cell > 0) and (TCL_cell < (cn.LC_first_year - 2000)):
+                    years_of_regrowth = math.floor(((cn.LC_first_year - 2000) - TCL_cell) / 2)
                     if mangrove_extent_cell:  # For mangroves
                         agc_LC_masked_out_cell = years_of_regrowth * mangrove_AGC_RF
                         r_s_ratio = mangrove_C_ratio_array[np.where(mangrove_C_ratio_array[:, 0] == continent_ecozone_cell)][0, 1]
                         deadwood_c_ratio = mangrove_C_ratio_array[np.where(mangrove_C_ratio_array[:, 0] == continent_ecozone_cell)][0, 2]
                         litter_c_ratio = mangrove_C_ratio_array[np.where(mangrove_C_ratio_array[:, 0] == continent_ecozone_cell)][0, 3]
                         LC_masked_state = 1
-                    elif (oil_palm_2000_extent_cell > 0) or ((oil_palm_first_year_cell > 0) and (oil_palm_first_year_cell < (cn.first_model_year_annual-2000))):   # For oil palm
+                    elif (oil_palm_2000_extent_cell > 0) or ((oil_palm_first_year_cell > 0) and (oil_palm_first_year_cell < (cn.LC_first_year - 2000))):   # For oil palm
                         agc_LC_masked_out_cell = years_of_regrowth * cn.oil_palm_agc_rf
                         LC_masked_state = 2
                     elif planted_forest_AGC_RF_cell > 0:   # For planted trees
                         agc_LC_masked_out_cell = years_of_regrowth * planted_forest_AGC_RF_cell
                         LC_masked_state = 3
                     elif not tall_veg_LC:   # For trees in other land uses
-                        agc_LC_masked_out_cell = years_of_regrowth * cn.trees_outside_forests_agc_rf_max
+                        agc_LC_masked_out_cell = years_of_regrowth * cn.trees_outside_forests_agc_rf_mid
                         LC_masked_state = 4
                     else:   # For everything else
                         agc_LC_masked_out_cell = years_of_regrowth * natural_forest_growth_curve_pattern_cell
@@ -338,12 +339,18 @@ def create_starting_C_densities(in_dict_uint8, in_dict_uint16, in_dict_int16,
                 deadwood_c_LC_masked_out_cell = 0
                 litter_c_LC_masked_out_cell = 0
                 LC_masked_state = 9
-            else:  # Anything else
+            elif LC_composite_cell not in [cn.GLAD_NoData, cn.GLAD_ocean]:  # Anything that's not GLAD NoData code or ocean, which should be the rest of land, plus inland water
                 agc_LC_masked_out_cell = 0
                 bgc_LC_masked_out_cell = 0
                 deadwood_c_LC_masked_out_cell = 0
                 litter_c_LC_masked_out_cell = 0
                 LC_masked_state = 10
+            else:  # GLAD NoData code
+                agc_LC_masked_out_cell = np.nan
+                bgc_LC_masked_out_cell = np.nan
+                deadwood_c_LC_masked_out_cell = np.nan
+                litter_c_LC_masked_out_cell = np.nan
+                LC_masked_state = 11
 
             # Assigns cell outputs to blocks
             agc_raw_out_block[row, col] = agc_raw_out_cell
@@ -386,8 +393,8 @@ def create_starting_C_densities(in_dict_uint8, in_dict_uint16, in_dict_int16,
 
 # All steps for creating starting non-soil carbon pools in a chunk: download chunks, calculate carbon densities, upload to s3
 def create_and_upload_starting_C_densities(bounds, mangrove_C_ratio_array, download_dict_with_data_types, year,
-                                           is_large_run, no_upload, create_zarr, output_folders, stage, model_type,
-                                           mega_zarr_path=None, outputs_to_zarr=None, agb_2015_pattern=None):
+                                           is_large_run, no_upload, create_zarr, output_folders, stage, chunk_stats_prefix, model_type,
+                                           zarr_path=None, outputs_to_zarr=None, agb_2015_pattern=None):
 
     # Stores the min, mean, and max chunks for inputs and outputs for the chunk
     chunk_stats = []
@@ -397,9 +404,6 @@ def create_and_upload_starting_C_densities(bounds, mangrove_C_ratio_array, downl
     logger_worker = lu.setup_logging_worker()
 
     chunk_start_time = time.time()
-
-    uu.rename_s3_task_file(stage, bounds, "preprocessing_", is_large_run, logger_worker)
-
     bounds_str = uu.boundstr(bounds)  # String form of chunk bounds
     tile_id = uu.xy_to_tile_id(bounds[0], bounds[3])  # tile_id in YYN/S_XXXE/W
     chunk_length_pixels = uu.calc_chunk_length_pixels(bounds)  # Chunk length in pixels (as opposed to decimal degrees)
@@ -447,7 +451,7 @@ def create_and_upload_starting_C_densities(bounds, mangrove_C_ratio_array, downl
 
     # Calculates stats for the input layers
     for key, array in layers.items():
-        chunk_stats.append(uu.calculate_stats(array, key, bounds_str, tile_id, 'input_layer'))
+        chunk_stats.append(uu.calculate_stats(array, key, bounds_str, tile_id, 'input_layer', None, 0))
 
 
     ### Part 3: Creates a separate dictionary for each chunk datatype so that they can be passed to Numba as separate arguments.
@@ -469,7 +473,6 @@ def create_and_upload_starting_C_densities(bounds, mangrove_C_ratio_array, downl
     ### Part 4: Creates starting carbon pool densities
 
     lu.print_and_log(f"Creating starting C densities for {year} in {bounds_str} in {tile_id}: {uu.timestr()}", False, logger_worker) # Prints during full runs
-    uu.rename_s3_task_file(stage, bounds, "calculating_", is_large_run, logger_worker)
     numba_start = time.time()
 
     # Create AGC, BGC, deadwood C and litter C densities in selected starting year
@@ -504,10 +507,10 @@ def create_and_upload_starting_C_densities(bounds, mangrove_C_ratio_array, downl
     # print("out_dict:", out_dicts)
 
 
-    ### Part 5: Writes outputs to pre-existing global mega-zarr (only if activated)
+    ### Part 5: Writes outputs to pre-existing global zarr (only if activated)
 
-    zu.populate_zarr(bounds, bounds_str, create_zarr, [1], is_large_run, logger_worker, mega_zarr_path,
-                  out_dict_all_dtypes, outputs_to_zarr, stage, tile_id)
+    zu.populate_zarr(bounds, bounds_str, create_zarr, [year], is_large_run, logger_worker, zarr_path,
+                  out_dict_all_dtypes, outputs_to_zarr, stage, tile_id, year_in_array_name=True)
 
 
     ### Part 6: Calculates per ha min, per ha mean, per ha max, and per pixel sum for each output chunk.
@@ -532,19 +535,27 @@ def create_and_upload_starting_C_densities(bounds, mangrove_C_ratio_array, downl
         # Converts per hectare values to per pixel values for the output numpy array
         output_per_pixel = array_per_ha * pixel_area_chunk * cn.m2_to_ha
 
-        chunk_stats.append(uu.calculate_stats(array_per_ha, key, bounds_str, tile_id, 'output_layer', output_per_pixel))
+        chunk_stats.append(uu.calculate_stats(array_per_ha, key, bounds_str, tile_id, 'output_layer', output_per_pixel, np.nan))
     # print(chunk_stats)
+
+    # Persists this chunk's stats to S3 immediately, so a killed/interrupted run doesn't lose already-finished work
+    uu.write_chunk_stats_to_s3(chunk_stats, bounds_str, cn.short_bucket_prefix, chunk_stats_prefix)
 
 
     ### Part 7: Saves numpy arrays as rasters and uploads to s3
 
-    uu.rename_s3_task_file(stage, bounds, "uploading_", is_large_run, logger_worker)
-
     # Only saves arrays to geotifs and uploads them to s3 if enabled
     if not no_upload:
 
-        out_no_data_val = 0  # NoData value for output raster (optional)
         upload_start_time = time.time()
+
+        # Splits outputs by dtype for upload. The float density layers now use NaN as their real NoData
+        # sentinel (0 is legitimate "land, no carbon" data -- see the LC_masked_state 10 vs. 11 branches),
+        # while the uint8 LC_masked_state layer has no NoData concept of its own: every pixel gets a real
+        # 1-11 code, and state 11 already flags true GLAD NoData in-band, so it needs no NoData tag at all.
+        # Per Claude session 'NoData handling for chunk stats and fluxes'
+        float_outputs = {}
+        uint8_outputs = {}
 
         # Adds metadata used for uploading outputs to s3 to the dictionary
         for key, value in out_dict_all_dtypes.items():
@@ -570,18 +581,18 @@ def create_and_upload_starting_C_densities(bounds, mangrove_C_ratio_array, downl
             s3_path_without_bucket = f"{matched_output_s3_folder[cn.full_bucket_prefix_length:]}"
 
             # Dictionary with metadata for each array
-            out_dict_all_dtypes[key] = [value, data_type, out_pattern, year_range, s3_path_without_bucket]
+            metadata = [value, data_type, out_pattern, year_range, s3_path_without_bucket]
 
-        # Converts output numpy arrays to local rasters and puts them in a list of files to upload in parallel
-        upload_tasks = uu.save_and_upload_small_raster_set(bounds, chunk_length_pixels, tile_id, bounds_str,
-                                                           out_dict_all_dtypes, is_large_run, logger_worker, out_no_data_val)
+            if cn.starting_C_pools_LC_masked_source_flag_pattern in key:
+                uint8_outputs[key] = metadata
+            else:
+                float_outputs[key] = metadata
 
-        # Only prints if not a final run
-        lu.print_and_log(f"Upload tasks created for {bounds_str} in {tile_id}. Uploading now: {uu.timestr()}", is_large_run, logger_worker)
-
-        # Executes uploads in parallel
-        with ThreadPoolExecutor(max_workers=5) as executor:
-            executor.map(lambda args: uu.upload_raster_to_s3(*args), upload_tasks)
+        # Different NoData values for float vs. int; each set is written and uploaded in parallel.
+        uu.save_and_upload_small_raster_set(bounds, chunk_length_pixels, tile_id, bounds_str,
+                                            float_outputs, is_large_run, logger_worker, np.nan, max_workers=15)
+        uu.save_and_upload_small_raster_set(bounds, chunk_length_pixels, tile_id, bounds_str,
+                                            uint8_outputs, is_large_run, logger_worker, None, max_workers=15)
 
         # Only prints if not a final run
         upload_end_time = time.time()
@@ -595,9 +606,6 @@ def create_and_upload_starting_C_densities(bounds, mangrove_C_ratio_array, downl
 
     return_message = f"Success creating initial carbon pools for {bounds_str}: {uu.timestr()}"
 
-    # Removes task tracking file from S3 once task is successful
-    uu.delete_s3_task_file(stage, bounds, is_large_run, logger_worker)
-
     # To track peak memory usage
     # Per https://chatgpt.com/g/g-p-69399a7fcc808191b337d3fac695447c-afolu-flux-model/c/6949a74e-1388-832d-8f8e-5e9bf084ecb8
     peak_kb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
@@ -607,21 +615,15 @@ def create_and_upload_starting_C_densities(bounds, mangrove_C_ratio_array, downl
     return return_message, chunk_stats  # Return both the success message and the statistics
 
 
-def main(cluster_name, year, model_type, run_local=False, no_stats=False, no_log=False, no_upload= False, create_zarr=False,
+def main(cluster_name, model_type, run_local=False, no_stats=False, no_log=False, no_upload= False, create_zarr=False,
          chunk_shapefile_uri=False, bounding_box=None, chunk_size=None, first_chunks=None,
-         model_path_description=None, log_note=None):
+         model_path_description=None, log_note=None, resume_run_datetime=None):
 
     ### Step 1: Preparation
 
     # Model stage being run
+    year = cn.LC_first_year
     stage = f'starting_carbon_pools_{year}_1x1_deg'
-
-    # Determines if argument for year is valid
-    if year in [2000, 2015]:
-        print("Year selection valid")
-    else:
-        print("Year selection not valid")
-        sys.exit()
 
     # Connects to Coiled cluster if not running locally and the named cluster exists
     cluster, client, run_local = uu.connect_to_Coiled_cluster(cluster_name, run_local)
@@ -633,30 +635,17 @@ def main(cluster_name, year, model_type, run_local=False, no_stats=False, no_log
     # Creates the log for the main function and populates it with basic run information
     main_logger, main_log_local_path, n_workers = lu.populate_main_log_header(client, cluster, log_note, run_local, model_type, stage)
 
-    if model_type == cn.alt_AGB and year != 2015:
-        raise ValueError("sensitivity analysis is only valid for year 2015.")
-
-    if year == 2000:
-        biomass_source = "WHRC"
-        run_date = cn.carbon_2000_creation_date
-        agb_2015_pattern = None
-        agb_2015_dir_processed = None
-
-    elif year == 2015 and model_type == cn.alt_AGB:
+    if model_type == cn.alt_AGB:
         biomass_source = "Ctrees"
         run_date = cn.ctrees_run_date
         agb_2015_pattern = cn.ctrees_agb_2015_pattern
         agb_2015_dir_processed = cn.ctrees_agb_2015_dir_processed
 
-    elif year == 2015:
+    else:
         biomass_source = "ESA_CCI"
         run_date = cn.carbon_2015_creation_date
         agb_2015_pattern = cn.agb_2015_pattern
         agb_2015_dir_processed = cn.agb_2015_dir_processed
-
-    else:
-        print("Year selection not valid")
-        sys.exit()
 
     # Starting time for stage
     start_time = uu.timestr()
@@ -681,8 +670,8 @@ def main(cluster_name, year, model_type, run_local=False, no_stats=False, no_log
     main_logger.info(f"Chunks to process: {len(chunk_list)}")
 
     # Determines if the output file names for final versions of outputs should be used
-    is_large_run = False
-    #is_large_run = True  # For simulating a large run
+    # is_large_run = False
+    is_large_run = True  # For simulating a large run
     if len(chunk_list) > 20:
         is_large_run = True
         main_logger.info("Running as final model.")
@@ -690,7 +679,11 @@ def main(cluster_name, year, model_type, run_local=False, no_stats=False, no_log
     # Whenever the run is large-scale (final), force zarr creation
     if is_large_run:
         create_zarr = True
-    main_logger.info(f"Create and populate global mega-zarr: {create_zarr}")
+    main_logger.info(f"Create and populate global zarr: {create_zarr}")
+
+    # Determines if this is a new run or the continuation of a previous run that is being completed
+    # Code for chunk stats as chunks are completed comes from Claude session 'Vegetation model chunk stats checkpointing'
+    chunk_stats_prefix, remaining_chunk_list = uu.determine_if_new_run(chunk_list, resume_run_datetime, stage, main_logger)
 
     # This is just a placeholder tile_id that is used to obtain the datatype of each tile set.
     # It is overwritten when chunks are assigned and analyzed.
@@ -710,53 +703,38 @@ def main(cluster_name, year, model_type, run_local=False, no_stats=False, no_log
     }
 
     # Dictionary of data to download
-    if year == 2000:
-        download_dict[cn.agb_2000_pattern] = f"{cn.agb_2000_dir}{sample_tile_id}_{cn.agb_2000_pattern}.tif"
-        download_dict[cn.mangrove_agb_2000_pattern] = f"{cn.mangrove_agb_2000_dir}{sample_tile_id}_{cn.mangrove_agb_2000_pattern}.tif"
-        download_dict[cn.land_cover_pattern] = f"{cn.land_cover_5_year_path}2000/{sample_tile_id}.tif"
-        download_dict[f"{cn.vegetation_height_pattern}_start_year"] = f"{cn.vegetation_height_5_year_path}2000/{sample_tile_id}_{cn.vegetation_height_5_year_pattern}_2000.tif"
-        download_dict[cn.mangrove_extent_processed_pattern] = f"{cn.mangrove_extent_processed_dir}1996/{sample_tile_id}__{cn.mangrove_extent_processed_pattern}_1996.tif"
+    # No mangrove-specific AGB for 2015-- uses ESA CCI everywhere
+    download_dict[agb_2015_pattern] = f"{agb_2015_dir_processed}{sample_tile_id}_{agb_2015_pattern}.tif"
+    download_dict[cn.land_cover_pattern] = f"{cn.land_cover_annual_path}2015/{sample_tile_id}.tif"
+    download_dict[f"{cn.vegetation_height_pattern}_start_year"] = f"{cn.vegetation_height_annual_path}2015/{sample_tile_id}.tif"
+    download_dict[cn.mangrove_extent_processed_pattern] = f"{cn.mangrove_extent_processed_dir}2015/{sample_tile_id}__{cn.mangrove_extent_processed_pattern}_2015.tif"
 
-        output_dir_list = [cn.agc_2000_raw_dir, cn.bgc_2000_raw_dir, cn.deadwood_c_2000_raw_dir, cn.litter_c_2000_raw_dir, cn.non_soil_c_2000_raw_dir,
-                           cn.agc_2000_LC_masked_dir, cn.bgc_2000_LC_masked_dir, cn.deadwood_c_2000_LC_masked_dir, cn.litter_c_2000_LC_masked_dir, cn.non_soil_c_2000_LC_masked_dir]
+    # These inputs are exclusively used to adjust C pools in 2015 for TCL that occurred 2001-2014.
+    # NOTE: Uses just the 0-5 year Robinson regrowth rate, regardless of how many years of regrowth there are. This just keeps things simpler than using the different age rates.
+    download_dict[cn.TCL_pattern] = f"{cn.TCL_dir}{cn.TCL_pattern}_{sample_tile_id}.tif"
+    download_dict[cn.planted_forest_AGC_removal_factor_pattern] = f"{cn.planted_forest_AGC_removal_factor_dir}{sample_tile_id}_{cn.planted_forest_AGC_removal_factor_pattern}.tif"
+    download_dict[cn.oil_palm_2000_extent_pattern] = f"{cn.oil_palm_2000_extent_dir}{sample_tile_id}_{cn.oil_palm_2000_extent_pattern}.tif"
+    download_dict[cn.oil_palm_first_year_pattern] = f"{cn.oil_palm_first_year_dir}{cn.oil_palm_first_year_pattern}_{sample_tile_id}.tif"   # Pattern is before tile_id for this input
+    download_dict[f"{cn.natural_forest_growth_curve_pattern}"] = \
+        f"{cn.natural_forest_growth_curve_dir}rate_0_5/{sample_tile_id}_{cn.natural_forest_growth_curve_pattern}__0_5_years__nibble_{cn.secondary_forest_curve_run_date}.tif"
 
-    elif year == 2015:   # No mangrove-specific AGB for 2015-- uses ESA CCI everywhere
-        download_dict[agb_2015_pattern] = f"{agb_2015_dir_processed}{sample_tile_id}_{agb_2015_pattern}.tif"
-        download_dict[cn.land_cover_pattern] = f"{cn.land_cover_annual_path}2015/{sample_tile_id}.tif"
-        download_dict[f"{cn.vegetation_height_pattern}_start_year"] = f"{cn.vegetation_height_annual_path}2015/{sample_tile_id}.tif"
-        download_dict[cn.mangrove_extent_processed_pattern] = f"{cn.mangrove_extent_processed_dir}2015/{sample_tile_id}__{cn.mangrove_extent_processed_pattern}_2015.tif"
+    # Land cover and vegetation height rasters (annual intervals)
+    for LC_year in range(cn.LC_first_year, cn.LC_last_year + 1):
+        download_dict[f"{cn.vegetation_height_pattern}_{LC_year}"] = f"{cn.vegetation_height_annual_path}{LC_year}/{sample_tile_id}.tif"
 
-        # These inputs are exclusively used to adjust C pools in 2015 for TCL that occurred 2001-2014.
-        # NOTE: Uses just the 0-5 year Robinson regrowth rate, regardless of how many years of regrowth there are. This just keeps things simpler than using the different age rates.
-        download_dict[cn.TCL_pattern] = f"{cn.TCL_dir}{cn.TCL_pattern}_{sample_tile_id}.tif"
-        download_dict[cn.planted_forest_AGC_removal_factor_pattern] = f"{cn.planted_forest_AGC_removal_factor_dir}{sample_tile_id}_{cn.planted_forest_AGC_removal_factor_pattern}.tif"
-        download_dict[cn.oil_palm_2000_extent_pattern] = f"{cn.oil_palm_2000_extent_dir}{sample_tile_id}_{cn.oil_palm_2000_extent_pattern}.tif"
-        download_dict[cn.oil_palm_first_year_pattern] = f"{cn.oil_palm_first_year_dir}{cn.oil_palm_first_year_pattern}_{sample_tile_id}.tif"   # Pattern is before tile_id for this input
-        download_dict[f"{cn.natural_forest_growth_curve_pattern}"] = \
-            f"{cn.natural_forest_growth_curve_dir}rate_0_5/{sample_tile_id}_{cn.natural_forest_growth_curve_pattern}__0_5_years__nibble_{cn.secondary_forest_curve_run_date}.tif"
-
-        # Land cover and vegetation height rasters (annual intervals)
-        for LC_year in range(cn.first_model_year_annual, cn.last_model_year_annual + 1):
-            download_dict[f"{cn.vegetation_height_pattern}_{LC_year}"] = f"{cn.vegetation_height_annual_path}{LC_year}/{sample_tile_id}.tif"
-
-        if model_type == cn.alt_AGB:
-            output_dir_list = [cn.agc_2015_ctrees_raw_dir, cn.bgc_2015_ctrees_raw_dir, cn.deadwood_c_2015_ctrees_raw_dir, cn.litter_c_2015_ctrees_raw_dir, cn.non_soil_c_2015_ctrees_raw_dir,
-                               cn.agc_2015_ctrees_LC_masked_dir, cn.bgc_2015_ctrees_LC_masked_dir, cn.deadwood_c_2015_ctrees_LC_masked_dir, cn.litter_c_2015_ctrees_LC_masked_dir,
-                               cn.non_soil_c_2015_ctrees_LC_masked_dir, cn.starting_C_pools_ctrees_LC_masked_state_dir]
-        else:
-            output_dir_list = [cn.agc_2015_raw_dir, cn.bgc_2015_raw_dir, cn.deadwood_c_2015_raw_dir, cn.litter_c_2015_raw_dir, cn.non_soil_c_2015_raw_dir,
-                               cn.agc_2015_LC_masked_dir, cn.bgc_2015_LC_masked_dir, cn.deadwood_c_2015_LC_masked_dir, cn.litter_c_2015_LC_masked_dir,
-                               cn.non_soil_c_2015_LC_masked_dir, cn.starting_C_pools_LC_masked_state_dir]
-
+    if model_type == cn.alt_AGB:
+        output_dir_list = [cn.agc_2015_ctrees_raw_dir, cn.bgc_2015_ctrees_raw_dir, cn.deadwood_c_2015_ctrees_raw_dir, cn.litter_c_2015_ctrees_raw_dir, cn.non_soil_c_2015_ctrees_raw_dir,
+                           cn.agc_2015_ctrees_LC_masked_dir, cn.bgc_2015_ctrees_LC_masked_dir, cn.deadwood_c_2015_ctrees_LC_masked_dir, cn.litter_c_2015_ctrees_LC_masked_dir,
+                           cn.non_soil_c_2015_ctrees_LC_masked_dir, cn.starting_C_pools_ctrees_LC_masked_state_dir]
     else:
-        print(f"Year input {year} not valid. Terminating.")
-        sys.exit()
-    # print(download_dict)
-
+        output_dir_list = [cn.agc_2015_raw_dir, cn.bgc_2015_raw_dir, cn.deadwood_c_2015_raw_dir, cn.litter_c_2015_raw_dir, cn.non_soil_c_2015_raw_dir,
+                           cn.agc_2015_LC_masked_dir, cn.bgc_2015_LC_masked_dir, cn.deadwood_c_2015_LC_masked_dir, cn.litter_c_2015_LC_masked_dir,
+                           cn.non_soil_c_2015_LC_masked_dir, cn.starting_C_pools_LC_masked_state_dir]
 
     # Creates list of output directories specific to the run
     output_dir_list = [path.replace("CHUNK_SIZE", str(chunk_size_pixels)) for path in output_dir_list]
     output_dir_list = [path.replace("PER_HA_OR_PIXEL", cn.C_density_pixel_meaning) for path in output_dir_list]
+    output_dir_list = [path.replace(cn.model_version_type_description_placeholder, f"version_{cn.veg_model_version_underscore}__{model_type}__{model_path_description}") for path in output_dir_list]
     # print(output_dir_list)
 
     # Returns the first tile in each input so that the datatype can be determined.
@@ -778,15 +756,11 @@ def main(cluster_name, year, model_type, run_local=False, no_stats=False, no_log
                                                               ['gainEcoCon', 'AGB_gain_tons_ha_yr',
                                                                'BGC_AGC', 'deadwood_AGC', 'litter_AGC'])
 
-    # Makes a txt for each task in the list. These are deleted as tasks are completed.
-    main_logger.info("Creating task txts in s3...")
-    uu.create_s3_task_files(stage, chunk_list)
 
-
-    ### Step 2: Create empty (metadata-only), global mega-zarr in s3.
+    ### Step 2: Create empty (metadata-only), global zarr in s3.
     ### Zarr approach from https://chatgpt.com/g/g-vK4oPfjfp-coding-assistant/c/68f984c6-9aa0-8327-a910-5ad9a8d170fc
 
-    # These variables are added to the mega-zarr
+    # These variables are added to the zarr
     outputs_to_zarr = [cn.agc_raw_dens_pattern, cn.bgc_raw_dens_pattern,
                        cn.deadwood_c_raw_dens_pattern, cn.litter_c_raw_dens_pattern, cn.non_soil_c_raw_dens_pattern,
                        cn.agc_LC_masked_dens_pattern, cn.bgc_LC_masked_dens_pattern,
@@ -796,35 +770,35 @@ def main(cluster_name, year, model_type, run_local=False, no_stats=False, no_log
     outputs_to_zarr_with_unit_year = [pattern.replace("MgC", f"MgC{cn.C_density_pixel_meaning}") for pattern in outputs_to_zarr]
     outputs_to_zarr_with_unit_year = [pattern + f"_{year}" for pattern in outputs_to_zarr_with_unit_year]
 
-    # Only creates the global mega-zarr if needed (large runs or otherwise specified)
+    # Only creates the global zarr if needed (large runs or otherwise specified)
     starting_C_zarr_root = (
-        cn.starting_C_densities_2015_ctrees_path_mega_zarr
+        cn.starting_C_densities_2015_ctrees_path_zarr
         if model_type == cn.alt_AGB
-        else cn.starting_C_densities_2015_path_mega_zarr
+        else cn.starting_C_densities_2015_path_zarr
     )
 
     if create_zarr:
 
-        # Creates s3 paths for the raw mega-zarr
-        mega_zarr_path = zu.create_zarr_path(starting_C_zarr_root, chunk_size_pixels, str(year),
-                                             model_type, cn.veg_model_version_underscore, model_path_description,
-                                             run_date, main_logger)
+        # Creates s3 paths for the raw zarr.
+        # Uses vegetation model version so that the starting C pool run can be associated with the vegetation model easily.
+        zarr_path = zu.create_zarr_path(starting_C_zarr_root, chunk_size_pixels, run_date, main_logger,
+                                        cn.veg_model_version_underscore, model_type, model_path_description)
 
-        # Creates the global mega-zarr with metadata only
-        zu.initialize_global_zarr(mega_zarr_path, outputs_to_zarr_with_unit_year, 1,
+        # Creates the global zarr with metadata only
+        zu.initialize_global_zarr(zarr_path, outputs_to_zarr_with_unit_year, 1,
                                   (1, chunk_size_pixels, chunk_size_pixels), main_logger)
 
         # Checks the zarr coordinates and extent
         fs = fsspec.filesystem("s3", anon=False)
-        mapper = fs.get_mapper(mega_zarr_path)
+        mapper = fs.get_mapper(zarr_path)
         ds = xr.open_zarr(mapper, consolidated=False)
-        main_logger.info(f"mega-zarr coords: {ds.coords}")
+        main_logger.info(f"zarr coords: {ds.coords}")
         main_logger.info(f"y range: {ds.y.values.min()}, {ds.y.values.max()}")
         main_logger.info(f"x range: {ds.x.values.min()}, {ds.x.values.max()}")
-        main_logger.info(f"mega-zarr chunk size (years, y, x): {ds.chunksizes}")
+        main_logger.info(f"zarr chunk size (years, y, x): {ds.chunksizes}")
 
     else:
-        mega_zarr_path = None
+        zarr_path = None
         outputs_to_zarr_with_unit_year = False
 
 
@@ -838,8 +812,8 @@ def main(cluster_name, year, model_type, run_local=False, no_stats=False, no_log
 
     delayed_results_1x1deg = [dask.delayed(create_and_upload_starting_C_densities)
                               (chunk, mangrove_C_ratio_array, download_dict_with_data_types, year,
-                               is_large_run, no_upload, create_zarr, output_dir_list, stage,
-                               model_type, mega_zarr_path, outputs_to_zarr_for_population,
+                               is_large_run, no_upload, create_zarr, output_dir_list, stage, chunk_stats_prefix,
+                               model_type, zarr_path, outputs_to_zarr_for_population,
                                agb_2015_pattern)
                               for chunk in chunk_list]
 
@@ -854,85 +828,82 @@ def main(cluster_name, year, model_type, run_local=False, no_stats=False, no_log
     ### Step 4: Consolidate chunk stats and export
 
     if not no_stats:
+        all_stats = uu.load_all_chunk_stats_from_s3(cn.short_bucket_prefix, chunk_stats_prefix)
+        main_logger.info(f"Loaded stats for {len(all_stats)} chunk-layer records (inputs + outputs) from S3 across all completed chunks")
         model_chunk_stats_path = uu.compile_1x1_chunk_stats(all_stats, chunk_shapefile_uri, stage, no_upload, main_logger)
-        uu.stage_duration(start_time, uu.timestr(), f"{stage} with chunk stats", main_logger)
 
 
+    ### Step 5: Compare model output chunk stats to zarr chunk stats for each variable (only if chunk stats and zarr created)
 
-    # ### Step 5: Compare model output chunk stats to zarr chunk stats for each variable (only if chunk stats and zarr created)
-    # ### 2016-02-10: This may work now, based on changes I made for starting_composite_primary_forest. Need to test again.
-    # ### OLD NOTE: Not running zarr chunk stats comparison. I was having trouble getting it to work because of problems with
-    # ### variable names and years, and I don't think it's worth fiddling with more.
-    # ### Leaving the code in here just in case I do want to revisit it, but for now I'm not worried about zarr population.
-    #
-    # # Prepares chunk stats spreadsheet: min, mean, max, and sum for all input and output chunks,
-    # # and min and max values across all chunks for all inputs and outputs
-    # # only if not suppressed by the --no_stats flag and at least one chunk was successful (wasn't skipped).
-    # if (not no_stats) and create_zarr:
-    #
-    #     main_logger.info(f"Starting zarr chunk stats comparison: {uu.timestr()}")
-    #
-    #     # Text added to output chunk stats table name(s) (Excel or Parquet)
-    #     comparison_insert = "_original_zarr_comparison"
-    #
-    #     # The name of the chunk stats table from the model
-    #     model_chunk_stats_table_name = os.path.basename(model_chunk_stats_path)
-    #     # print(model_chunk_stats_table_name)
-    #
-    #     tables_to_compare_dict, zarr_comparison_stats_name, zarr_comparison_stats_path = zu.get_table_names_for_zarr_stats_comparison(
-    #         comparison_insert, main_logger, model_chunk_stats_path)
-    #
-    #     # List of dataframes with original and zarr chunk stats and their difference for each dataset-year combination
-    #     all_merged_tables = []
-    #
-    #     # Number of chunks with differences between original and zarr exceeding tolerance
-    #     chunks_count_exceeding_total = 0
-    #
-    #     # Number of chunks that have model chunk stats but not corresponding zarr chunk stats
-    #     chunks_without_zarr_stats_total = 0
-    #
-    #     # Iterates through select variables/datasets for chunk stats comparison. Can modify as needed.
-    #     for var_name_with_pattern_year, var_name in zip(outputs_to_zarr_with_unit_year, outputs_to_zarr):
-    #
-    #         main_logger.info(f"Starting {var_name_with_pattern_year}: {uu.timestr()}")
-    #         var_start_time = time.time()
-    #
-    #         # Runs chunk stats for a dataset (all years) in the zarr in parallel
-    #         chunk_stats_variable_year_zarr = zu.run_parallel_stats(
-    #             client=client,
-    #             chunk_list=chunk_list,
-    #             var=var_name_with_pattern_year,
-    #             zarr_path=mega_zarr_path,
-    #             interval_end_years=[year]
-    #         )
-    #         print("chunk_stats_variable_year_zarr:", chunk_stats_variable_year_zarr)
-    #
-    #         # After all zarr chunk stats is done for the dataset-year combination,
-    #         # the chunk stats from the zarr are compared to the chunk stats from the model.
-    #         # This is done with Pandas dataframes and is not parallelized because it's just table manipulation
-    #         # for each dataset-year combination.
-    #         # The model output vs. zarr comparison is done after each dataset-year combination
-    #         # to get more real-time feedback on how the datasets compare (rather than waiting until after
-    #         # all zarr chunk stats have been calculated to do the metric comparisons).
-    #         chunks_count_exceeding, chunks_without_zarr_stats = zu.compare_dataset_year_chunk_stats(all_merged_tables,
-    #                                                                                 chunk_stats_variable_year_zarr,
-    #                                                                                 main_logger,
-    #                                                                                 tables_to_compare_dict,
-    #                                                                                 var_name,
-    #                                                                                 zarr_comparison_stats_path)
-    #
-    #         # Total number of chunks that have differences in metrics between the model and zarr
-    #         # that exceed the tolerance
-    #         chunks_count_exceeding_total += chunks_count_exceeding
-    #         chunks_without_zarr_stats_total += chunks_without_zarr_stats
-    #
-    #         var_end_time = time.time()
-    #         main_logger.info(f"  Processed {var_name_with_pattern_year} in {round(var_end_time - var_start_time)} seconds: {uu.timestr()}")
-    #
-    #     # Counts up chunks that had differences exceeding the tolerance and uploads chunk stats comparisons.
-    #     zu.upload_zarr_chunk_stat_comparisons(chunks_count_exceeding_total, chunks_without_zarr_stats_total,
-    #                                           main_logger, model_chunk_stats_table_name,
-    #                                           stage, start_time, zarr_comparison_stats_name, zarr_comparison_stats_path)
+    # Prepares chunk stats spreadsheet: min, mean, max, and sum for all input and output chunks,
+    # and min and max values across all chunks for all inputs and outputs
+    # only if not suppressed by the --no_stats flag and at least one chunk was successful (wasn't skipped).
+    if (not no_stats) and create_zarr:
+
+        main_logger.info(f"Starting zarr chunk stats comparison: {uu.timestr()}")
+
+        # Text added to output chunk stats table name(s) (Excel or Parquet)
+        comparison_insert = "_original_zarr_comparison"
+
+        # The name of the chunk stats table from the model
+        model_chunk_stats_table_name = os.path.basename(model_chunk_stats_path)
+        # print(model_chunk_stats_table_name)
+
+        tables_to_compare_dict, zarr_comparison_stats_name, zarr_comparison_stats_path = zu.get_table_names_for_zarr_stats_comparison(
+            comparison_insert, main_logger, model_chunk_stats_path)
+
+        # List of dataframes with original and zarr chunk stats and their difference for each dataset-year combination
+        all_merged_tables = []
+
+        # Number of chunks with differences between original and zarr exceeding tolerance
+        chunks_count_exceeding_total = 0
+
+        # Number of chunks that have model chunk stats but not corresponding zarr chunk stats
+        chunks_without_zarr_stats_total = 0
+
+        # Iterates through select variables/datasets for chunk stats comparison. Can modify as needed.
+        for var_name_with_pattern_year, var_name in zip(outputs_to_zarr_with_unit_year, outputs_to_zarr):
+
+            main_logger.info(f"Starting {var_name_with_pattern_year}: {uu.timestr()}")
+            var_start_time = time.time()
+
+            # Runs chunk stats for a dataset (all years) in the zarr in parallel
+            chunk_stats_variable_year_zarr = zu.run_parallel_stats(
+                client=client,
+                chunk_list=chunk_list,
+                var=var_name,
+                zarr_path=zarr_path,
+                output_years=[year],
+                year_in_array_name=True
+            )
+            # print("chunk_stats_variable_year_zarr:", chunk_stats_variable_year_zarr)
+
+            # After all zarr chunk stats is done for the dataset-year combination,
+            # the chunk stats from the zarr are compared to the chunk stats from the model.
+            # This is done with Pandas dataframes and is not parallelized because it's just table manipulation
+            # for each dataset-year combination.
+            # The model output vs. zarr comparison is done after each dataset-year combination
+            # to get more real-time feedback on how the datasets compare (rather than waiting until after
+            # all zarr chunk stats have been calculated to do the metric comparisons).
+            chunks_count_exceeding, chunks_without_zarr_stats = zu.compare_dataset_year_chunk_stats(all_merged_tables,
+                                                                                    chunk_stats_variable_year_zarr,
+                                                                                    main_logger,
+                                                                                    tables_to_compare_dict,
+                                                                                    var_name,
+                                                                                    zarr_comparison_stats_path)
+
+            # Total number of chunks that have differences in metrics between the model and zarr
+            # that exceed the tolerance
+            chunks_count_exceeding_total += chunks_count_exceeding
+            chunks_without_zarr_stats_total += chunks_without_zarr_stats
+
+            var_end_time = time.time()
+            main_logger.info(f"  Processed {var_name_with_pattern_year} in {round(var_end_time - var_start_time)} seconds: {uu.timestr()}")
+
+        # Counts up chunks that had differences exceeding the tolerance and uploads chunk stats comparisons.
+        zu.upload_zarr_chunk_stat_comparisons(chunks_count_exceeding_total, chunks_without_zarr_stats_total,
+                                              main_logger, model_chunk_stats_table_name,
+                                              stage, start_time, zarr_comparison_stats_name, zarr_comparison_stats_path)
 
 
     ### Step 6: Gather worker logs
@@ -990,16 +961,16 @@ if __name__ == "__main__":
     parser.add_argument('-cs', '--chunk_size', type=float, help='Chunk size (degrees)')
     parser.add_argument('-cshp', '--chunk_shapefile_uri', help='s3 location for shapefile of 1x1 deg chunk footprints')
     parser.add_argument('-f', '--first_chunks', type=int, help='Number of chunks to process from shapefile')
-    parser.add_argument('--year', type=int, required=True, help='Year for carbon pools: must be 2000 or 2015')
     parser.add_argument('-mt', '--model_type', default='standard', help='Type of model run (e.g., standard). Not currently using.')
     parser.add_argument('-mpd', '--model_path_description', help='Description of model run (e.g., global, test, X_area). Not currently using.')
     parser.add_argument('-ln', '--log_note', help='Note to include in the log.')
+    parser.add_argument('-rr', '--resume_run_datetime', help='run_datetime of a prior run to resume (skips already-completed chunks)')
 
     parser.add_argument('--run_local', action='store_true', help='Run locally without Dask/Coiled')
     parser.add_argument('--no_stats', action='store_true', help='Do not create the chunk stats spreadsheet')
     parser.add_argument('--no_log', action='store_true', help='Do not create the combined log')
     parser.add_argument('--no_upload', action='store_true', help='Do not save and upload outputs to s3')
-    parser.add_argument('--create_zarr', action='store_true', help='Create and populate global mega-zarr with model outputs')
+    parser.add_argument('--create_zarr', action='store_true', help='Create and populate global zarr with model outputs')
 
     args = parser.parse_args()
 
@@ -1008,10 +979,10 @@ if __name__ == "__main__":
     chunk_size = args.chunk_size
     chunk_shapefile_uri = args.chunk_shapefile_uri
     first_chunks = args.first_chunks
-    year = args.year
     model_type = args.model_type
     model_path_description = args.model_path_description
     log_note = args.log_note
+    resume_run_datetime = args.resume_run_datetime
 
     run_local = args.run_local
     no_stats = args.no_stats
@@ -1019,7 +990,8 @@ if __name__ == "__main__":
     no_upload = args.no_upload
     create_zarr = args.create_zarr
 
-    main(cluster_name, year, model_type, run_local, no_stats, no_log, no_upload, create_zarr, chunk_shapefile_uri,
+    main(cluster_name, model_type, run_local, no_stats, no_log, no_upload, create_zarr, chunk_shapefile_uri,
          bounding_box=bounding_box, chunk_size=chunk_size,
-         first_chunks=first_chunks,  model_path_description=model_path_description, log_note=log_note)
+         first_chunks=first_chunks,  model_path_description=model_path_description, log_note=log_note,
+         resume_run_datetime=resume_run_datetime)
 

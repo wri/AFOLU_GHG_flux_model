@@ -28,6 +28,8 @@ SOC_model_version_underscore = SOC_model_version.replace(".", "_")
 
 LULUCF_full_version_underscore = (f"LULUCF_version_{LULUCF_model_version_underscore}_MODEL_TYPE__MODEL_PATH_DESCRIPTION__veg_v{veg_model_version_underscore}__org_soil_v{organic_soil_model_version_underscore}__min_soil_v{SOC_model_version_underscore}")
 
+model_version_type_description_placeholder = 'version_MODEL_VERSION__TYPE__DESCRIPTION'
+
 
 ### s3 buckets
 s3 = boto3.resource('s3')
@@ -45,33 +47,16 @@ Coiled_workspace = "wri-land-research"
 ### m^2 to hectares
 m2_to_ha = 1/10000
 
-### Model years in 5-year intervals
-first_model_year_5_years = 2000  # First year of 5-year interval data
-last_model_year_5_years = 2020   # Last year of 5-year interval data
+### Vegetation model years
+LC_first_year = 2015  # First year of annual LC/veg height data
+LC_last_year = 2024   # Last year of annual LC/veg height data
+veg_modeL_increment = 1  # Timestep for the vegetation model (years)
+LC_years = list(range(LC_first_year, LC_last_year+1, veg_modeL_increment))  # All years of the LC/veg height data. +1 to include the final year in the list.
 
-# Number of years in five-year interval
-five_year_interval_duration = 5
-interval_end_years_5_years = list(range(first_model_year_5_years, last_model_year_5_years + 1, five_year_interval_duration))[1:]  # 2005, 2010, 2015, 2020
+veg_outputs_years = LC_years[1:]  # Output years for the vegetation model
+veg_end_year_count = len(veg_outputs_years)  # Number of years output from the veg moel
+veg_year_range_str = f"{veg_outputs_years[0]}_{LC_last_year}"
 
-# Number of years of removals in a tree cover gain pixel (3 years in a 5-year interval)
-NT_T_gain_year_count_default = math.ceil(five_year_interval_duration / 2)
-
-### Model years in annual series
-first_model_year_annual = 2015  # First year of annual data
-last_model_year_annual = 2024   # Last year of annual data
-
-years_annual = [2015, 2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024]
-interval_end_years_annual = years_annual[1:]
-end_year_count = len(interval_end_years_annual)
-year_range_str = f"{interval_end_years_annual[0]}_{last_model_year_annual}"
-
-possible_task_statuses = ["pending_", "loading_", "preprocessing_", "calculating_",
-                          "zarr_population_", "uploading_", "error_"]
-
-# Model interval types
-intervals_five_years = "five_years"
-intervals_annual = "annual"
-intervals_hybrid = "hybrid"
 
 # Seconds until a file download timeouts (and potentially retries)
 download_timeout = 300
@@ -144,6 +129,8 @@ cropland_agc_dens = cropland_rf
 # Aboveground carbon removal factor for trees outside forests (Mg C/ha/yr), assuming that the entire hectare is ToF
 # (IPCC 2019 Settlements Section 8.2.1.2 (p. 8.5))
 trees_outside_forests_agc_rf_max = 2.8
+# ToF RF assuming that only half of the area if tree cover (more conservative)
+trees_outside_forests_agc_rf_mid = trees_outside_forests_agc_rf_max * 0.5
 
 # Global warming potentials (GWP)
 gwp_ch4 = 27 # AR6 WG1 Table 7.15
@@ -157,6 +144,7 @@ Cf_forest_undisturbed_low = (0.15-0.08)  # For sensitivity analysis: value-st de
 Cf_forest_undisturbed_high = (0.15+0.08)  # For sensitivity analysis: value+st dev
 
 other_landcover_node = 7
+no_data_node = 8
 
 
 ### Crop residue and grassland burning constants
@@ -222,6 +210,8 @@ water_max_code = 208
 
 cropland = 244
 builtup = 250
+GLAD_ocean = 254
+GLAD_NoData = 255
 
 
 ### Miscellaneous
@@ -265,6 +255,9 @@ all_but_bgc_emissions = np.array([1, 0, 1, 1]).astype('uint8')  # AGC, deadwood 
 deadwood_litter_emissions = np.array([0, 0, 1, 1]).astype('uint8')  # deadwood C and litter C
 all_non_soil_pools = np.array([1, 1, 1, 1]).astype('uint8')  # AGC, BGC, deadwood C, and litter C
 no_carbon_pools = np.array([0, 0, 0, 0]).astype('uint8')  # None
+
+# Branches where there are no removals after loss (basically, any time the ending landcover has no vegetation)
+no_post_dist_removals = np.array([np.nan, np.nan, np.nan, np.nan]).astype('float32')
 
 # SDPT v2.0 planted forest type codes
 SDPT_oil_palm_code = 1
@@ -419,85 +412,48 @@ deadwood_c_modeled_dens_pattern = "carbon_density__deadwood_C__MgC"
 litter_c_modeled_dens_pattern = "carbon_density__litter_C__MgC"
 non_soil_c_modeled_dens_pattern = "carbon_density__non_soil__MgC"
 
-### Carbon pools in starting year (2000/2015)
+### Carbon pools in starting year (2015)
 
-## 2000
-carbon_2000_creation_date = '20250930'
+carbon_2015_creation_date = '20260807'
 
-# Raw carbon density, not masked by landcover composite
-agc_2000_raw_dir = f"{full_bucket_prefix}/climate/WHRC_biomass/WHRC_V4/year_2000_derived_carbon_pools/{agc_raw_dens_pattern}/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/{carbon_2000_creation_date}/"
-agc_2000_raw_pattern = f"{agc_raw_dens_pattern}_2000"
+carbon_2015_dir = f"{full_bucket_prefix}/climate/ESA_CCI_biomass/{esa_AGB_v}/2015/year_2015_derived_carbon_pools/{model_version_type_description_placeholder}/"
 
-bgc_2000_raw_dir = f"{full_bucket_prefix}/climate/WHRC_biomass/WHRC_V4/year_2000_derived_carbon_pools/{bgc_raw_dens_pattern}/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/{carbon_2000_creation_date}/"
-bgc_2000_raw_pattern = f"{bgc_raw_dens_pattern}_2000"
-
-deadwood_c_2000_raw_dir = f"{full_bucket_prefix}/climate/WHRC_biomass/WHRC_V4/year_2000_derived_carbon_pools/{deadwood_c_raw_dens_pattern}/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/{carbon_2000_creation_date}/"
-deadwood_c_2000_raw_pattern = f"{deadwood_c_raw_dens_pattern}_2000"
-
-litter_c_2000_raw_dir = f"{full_bucket_prefix}/climate/WHRC_biomass/WHRC_V4/year_2000_derived_carbon_pools/{litter_c_raw_dens_pattern}/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/{carbon_2000_creation_date}/"
-litter_c_2000_raw_pattern = f"{litter_c_raw_dens_pattern}_2000"
-
-non_soil_c_2000_raw_dir = f"{full_bucket_prefix}/climate/WHRC_biomass/WHRC_V4/year_2000_derived_carbon_pools/{non_soil_c_raw_dens_pattern}/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/{carbon_2000_creation_date}/"
-non_soil_c_2000_raw_pattern = f"{non_soil_c_raw_dens_pattern}_2000"
-
-# Carbon density, masked by landcover composite
-agc_2000_LC_masked_dir = f"{full_bucket_prefix}/climate/WHRC_biomass/WHRC_V4/year_2000_derived_carbon_pools/{agc_LC_masked_dens_pattern}/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/{carbon_2000_creation_date}/"
-agc_2000_LC_masked_pattern = f"{agc_LC_masked_dens_pattern}_2000"
-
-bgc_2000_LC_masked_dir = f"{full_bucket_prefix}/climate/WHRC_biomass/WHRC_V4/year_2000_derived_carbon_pools/{bgc_LC_masked_dens_pattern}/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/{carbon_2000_creation_date}/"
-bgc_2000_LC_masked_pattern = f"{bgc_LC_masked_dens_pattern}_2000"
-
-deadwood_c_2000_LC_masked_dir = f"{full_bucket_prefix}/climate/WHRC_biomass/WHRC_V4/year_2000_derived_carbon_pools/{deadwood_c_LC_masked_dens_pattern}/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/{carbon_2000_creation_date}/"
-deadwood_c_2000_LC_masked_pattern = f"{deadwood_c_LC_masked_dens_pattern}_2000"
-
-litter_c_2000_LC_masked_dir = f"{full_bucket_prefix}/climate/WHRC_biomass/WHRC_V4/year_2000_derived_carbon_pools/{litter_c_LC_masked_dens_pattern}/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/{carbon_2000_creation_date}/"
-litter_c_2000_LC_masked_pattern = f"{litter_c_LC_masked_dens_pattern}_2000"
-
-non_soil_c_2000_LC_masked_dir = f"{full_bucket_prefix}/climate/WHRC_biomass/WHRC_V4/year_2000_derived_carbon_pools/{non_soil_c_LC_masked_dens_pattern}/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/{carbon_2000_creation_date}/"
-non_soil_c_2000_LC_masked_pattern = f"{non_soil_c_LC_masked_dens_pattern}_2000"
-
-starting_C_densities_2000_path_mega_zarr = f"{full_bucket_prefix}/climate/WHRC_biomass/WHRC_V4/year_2000_derived_carbon_pools/mega_zarr/CHUNK_SIZE_pixels/RUN_DATE/starting_C_densities_zarr.zarr"
-
-
-## 2015
-carbon_2015_creation_date = '20260129'
-
-agc_2015_raw_dir = f"{full_bucket_prefix}/climate/ESA_CCI_biomass/{esa_AGB_v}/2015/year_2015_derived_carbon_pools/{agc_raw_dens_pattern}/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/{carbon_2015_creation_date}/"
+agc_2015_raw_dir = f"{carbon_2015_dir}{agc_raw_dens_pattern}/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/{carbon_2015_creation_date}/"
 agc_2015_raw_pattern = f"{agc_raw_dens_pattern}_2015"
 
-bgc_2015_raw_dir = f"{full_bucket_prefix}/climate/ESA_CCI_biomass/{esa_AGB_v}/2015/year_2015_derived_carbon_pools/{bgc_raw_dens_pattern}/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/{carbon_2015_creation_date}/"
+bgc_2015_raw_dir = f"{carbon_2015_dir}{bgc_raw_dens_pattern}/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/{carbon_2015_creation_date}/"
 bgc_2015_raw_pattern = f"{bgc_raw_dens_pattern}_2015"
 
-deadwood_c_2015_raw_dir = f"{full_bucket_prefix}/climate/ESA_CCI_biomass/{esa_AGB_v}/2015/year_2015_derived_carbon_pools/{deadwood_c_raw_dens_pattern}/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/{carbon_2015_creation_date}/"
+deadwood_c_2015_raw_dir = f"{carbon_2015_dir}{deadwood_c_raw_dens_pattern}/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/{carbon_2015_creation_date}/"
 deadwood_c_2015_raw_pattern = f"{deadwood_c_raw_dens_pattern}_2015"
 
-litter_c_2015_raw_dir = f"{full_bucket_prefix}/climate/ESA_CCI_biomass/{esa_AGB_v}/2015/year_2015_derived_carbon_pools/{litter_c_raw_dens_pattern}/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/{carbon_2015_creation_date}/"
+litter_c_2015_raw_dir = f"{carbon_2015_dir}{litter_c_raw_dens_pattern}/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/{carbon_2015_creation_date}/"
 litter_c_2015_raw_pattern = f"{litter_c_raw_dens_pattern}_2015"
 
-non_soil_c_2015_raw_dir = f"{full_bucket_prefix}/climate/ESA_CCI_biomass/{esa_AGB_v}/2015/year_2015_derived_carbon_pools/{non_soil_c_raw_dens_pattern}/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/{carbon_2015_creation_date}/"
+non_soil_c_2015_raw_dir = f"{carbon_2015_dir}{non_soil_c_raw_dens_pattern}/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/{carbon_2015_creation_date}/"
 non_soil_c_2015_raw_pattern = f"{non_soil_c_raw_dens_pattern}_2015"
 
 # Carbon density, masked by landcover composite
-agc_2015_LC_masked_dir = f"{full_bucket_prefix}/climate/ESA_CCI_biomass/{esa_AGB_v}/2015/year_2015_derived_carbon_pools/{agc_LC_masked_dens_pattern}/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/{carbon_2015_creation_date}/"
+agc_2015_LC_masked_dir = f"{carbon_2015_dir}{agc_LC_masked_dens_pattern}/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/{carbon_2015_creation_date}/"
 agc_2015_LC_masked_pattern = f"{agc_LC_masked_dens_pattern}_2015"
 
-bgc_2015_LC_masked_dir = f"{full_bucket_prefix}/climate/ESA_CCI_biomass/{esa_AGB_v}/2015/year_2015_derived_carbon_pools/{bgc_LC_masked_dens_pattern}/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/{carbon_2015_creation_date}/"
+bgc_2015_LC_masked_dir = f"{carbon_2015_dir}{bgc_LC_masked_dens_pattern}/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/{carbon_2015_creation_date}/"
 bgc_2015_LC_masked_pattern = f"{bgc_LC_masked_dens_pattern}_2015"
 
-deadwood_c_2015_LC_masked_dir = f"{full_bucket_prefix}/climate/ESA_CCI_biomass/{esa_AGB_v}/2015/year_2015_derived_carbon_pools/{deadwood_c_LC_masked_dens_pattern}/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/{carbon_2015_creation_date}/"
+deadwood_c_2015_LC_masked_dir = f"{carbon_2015_dir}{deadwood_c_LC_masked_dens_pattern}/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/{carbon_2015_creation_date}/"
 deadwood_c_2015_LC_masked_pattern = f"{deadwood_c_LC_masked_dens_pattern}_2015"
 
-litter_c_2015_LC_masked_dir = f"{full_bucket_prefix}/climate/ESA_CCI_biomass/{esa_AGB_v}/2015/year_2015_derived_carbon_pools/{litter_c_LC_masked_dens_pattern}/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/{carbon_2015_creation_date}/"
+litter_c_2015_LC_masked_dir = f"{carbon_2015_dir}{litter_c_LC_masked_dens_pattern}/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/{carbon_2015_creation_date}/"
 litter_c_2015_LC_masked_pattern = f"{litter_c_LC_masked_dens_pattern}_2015"
 
-non_soil_c_2015_LC_masked_dir = f"{full_bucket_prefix}/climate/ESA_CCI_biomass/{esa_AGB_v}/2015/year_2015_derived_carbon_pools/{non_soil_c_LC_masked_dens_pattern}/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/{carbon_2015_creation_date}/"
+non_soil_c_2015_LC_masked_dir = f"{carbon_2015_dir}{non_soil_c_LC_masked_dens_pattern}/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/{carbon_2015_creation_date}/"
 non_soil_c_2015_LC_masked_pattern = f"{non_soil_c_LC_masked_dens_pattern}_2015"
-
-starting_C_densities_2015_path_mega_zarr = f"{full_bucket_prefix}/climate/ESA_CCI_biomass/{esa_AGB_v}/2015/year_2015_derived_carbon_pools/mega_zarr/CHUNK_SIZE_pixels/RUN_DATE/starting_C_densities_zarr.zarr"
 
 # Code that describes the source for the starting carbon densities in the landcover-masked outputs
 starting_C_pools_LC_masked_source_flag_pattern = "carbon_density_source_flag_landcover_masked"
-starting_C_pools_LC_masked_state_dir = f"{full_bucket_prefix}/climate/ESA_CCI_biomass/{esa_AGB_v}/2015/year_2015_derived_carbon_pools/{starting_C_pools_LC_masked_source_flag_pattern}/CHUNK_SIZE_pixels/{carbon_2015_creation_date}/"
+starting_C_pools_LC_masked_state_dir = f"{carbon_2015_dir}{starting_C_pools_LC_masked_source_flag_pattern}/CHUNK_SIZE_pixels/{carbon_2015_creation_date}/"
+
+starting_C_densities_2015_path_zarr = f"{carbon_2015_dir}zarr/CHUNK_SIZE_pixels/RUN_DATE/starting_C_densities_zarr.zarr"
 
 
 ### 2015 sensitivity analysis
@@ -513,7 +469,7 @@ deadwood_c_2015_ctrees_LC_masked_dir = f"{full_bucket_prefix}/climate/Ctrees_bio
 litter_c_2015_ctrees_LC_masked_dir = f"{full_bucket_prefix}/climate/Ctrees_biomass/2015/year_2015_derived_carbon_pools/{litter_c_LC_masked_dens_pattern}/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/{ctrees_run_date}/"
 non_soil_c_2015_ctrees_LC_masked_dir = f"{full_bucket_prefix}/climate/Ctrees_biomass/2015/year_2015_derived_carbon_pools/{non_soil_c_LC_masked_dens_pattern}/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/{ctrees_run_date}/"
 
-starting_C_densities_2015_ctrees_path_mega_zarr = f"{full_bucket_prefix}/climate/Ctrees_biomass/2015/year_2015_derived_carbon_pools/mega_zarr/CHUNK_SIZE_pixels/RUN_DATE/starting_C_densities_zarr.zarr"
+starting_C_densities_2015_ctrees_path_zarr = f"{full_bucket_prefix}/climate/Ctrees_biomass/2015/year_2015_derived_carbon_pools/mega_zarr/CHUNK_SIZE_pixels/RUN_DATE/starting_C_densities_zarr.zarr"
 
 starting_C_pools_ctrees_LC_masked_state_dir = f"{full_bucket_prefix}/climate/Ctrees_biomass/2015/year_2015_derived_carbon_pools/{starting_C_pools_LC_masked_source_flag_pattern}/CHUNK_SIZE_pixels/{ctrees_run_date}/"
 
@@ -585,15 +541,14 @@ forest_age_2000_gap_filled_source_flag_pattern = "forest_age_gap_filled_2000__so
 # Age at disturbance (1x1 deg resolution) from forthcoming Besnard et al. paper
 global_age_at_disturbance_file = "s3://gfw2-data/climate/AFOLU_flux_model/LULUCF/forest_age/age_pre_disturbance_Besnard_et_al/global_geotif/20250702/age_pre_disturbance_median_1deg_global__20250703.tif"
 
-# Forest age pattern for use in the LULUCF model. Applies to any starting year (2000 or 2015).
+# Forest age pattern for use in the LULUCF model
 forest_age_start_year_pattern = "forest_age_gap_filled_start_year"
-forest_age_output_pattern = "forest_age_at_end_of_interval"
 
 # Starting composite primary forest (2015)
-starting_composite_primary_forest_run_date = '20260210'
+starting_composite_primary_forest_run_date = '20260814'
 starting_composite_primary_forest_pattern = "starting_composite_primary_forest"
-starting_composite_primary_forest_dir = f"{full_bucket_prefix}/climate/AFOLU_flux_model/LULUCF/{starting_composite_primary_forest_pattern}/2015/{chunk_dims}_pixels/{starting_composite_primary_forest_run_date}/"
-starting_composite_primary_forest_zarr_path = f"{full_bucket_prefix}/climate/AFOLU_flux_model/LULUCF/{starting_composite_primary_forest_pattern}/2015/zarr/{chunk_dims}_pixels/{starting_composite_primary_forest_run_date}/{starting_composite_primary_forest_pattern}.zarr"
+starting_composite_primary_forest_dir = f"{full_bucket_prefix}/climate/AFOLU_flux_model/LULUCF/{starting_composite_primary_forest_pattern}/{model_version_type_description_placeholder}/{LC_first_year}/presence/CHUNK_SIZE_pixels/{starting_composite_primary_forest_run_date}/"
+starting_composite_primary_forest_zarr_path = f"{full_bucket_prefix}/climate/AFOLU_flux_model/LULUCF/{starting_composite_primary_forest_pattern}/{model_version_type_description_placeholder}/{LC_first_year}/presence/zarr/CHUNK_SIZE_pixels/{starting_composite_primary_forest_run_date}/{starting_composite_primary_forest_pattern}.zarr"
 
 # GEE script that the global rasters are from is https://code.earthengine.google.com/805896f7a511c13eb873c4804a683abc (each file takes about 15 minutes to export to Google Drive).
 # NOTE: GEE export function splits the exported global raster into two pieces. I merged the two pieces into a single file in ArcPro,
@@ -844,94 +799,111 @@ IPCC_node_dir = f"{IPCC_outputs_path}/{IPCC_node_path}/YEAR/CHUNK_SIZE_pixels/RU
 IPCC_change_dir = f"{IPCC_outputs_path}/{IPCC_change_path}/START_END/CHUNK_SIZE_pixels/RUN_DATE/"
 IPCC_summary_dir = f"{IPCC_outputs_path}/{IPCC_summary_path}/2015_2024/CHUNK_SIZE_pixels/RUN_DATE/"
 
-IPCC_outputs_path_mega_zarr = f"{IPCC_outputs_path}/mega_zarr/MODEL_INTERVAL_TYPE_intervals/CHUNK_SIZE_pixels/RUN_DATE/land_use_zarr.zarr"
-
-land_state_pattern = "land_state_node"
-land_state_node_fire_value = 9  # State nodes that end in this value had fire
-
-agc_rf_pre_dist_pattern = "removal_factor__AGC__MgC"
-
-# Gross and net fluxes (fluxes are in Mg CO2/ha/yr or Mg CO2e/ha/yr)
-agc_gross_emis_pattern = "gross_emissions__AGC__MgCO2"
-bgc_gross_emis_pattern = "gross_emissions__BGC__MgCO2"
-deadwood_c_gross_emis_pattern = "gross_emissions__deadwood_C__MgCO2"
-litter_c_gross_emis_pattern = "gross_emissions__litter_C__MgCO2"
-
-ch4_gross_emis_pattern = "gross_emissions__CH4__MgCO2e"
-n2o_gross_emis_pattern = "gross_emissions__N2O__MgCO2e"
-
-agc_gross_removals_pattern = "gross_removals__AGC__MgCO2"
-bgc_gross_removals_pattern = "gross_removals__BGC__MgCO2"
-deadwood_c_gross_removals_pattern = "gross_removals__deadwood_C__MgCO2"
-litter_c_gross_removals_pattern = "gross_removals__litter_C__MgCO2"
-
-net_flux_agc_pattern = "net_flux__AGC__MgCO2"
-net_flux_bgc_pattern = "net_flux__BGC__MgCO2"
-net_flux_deadwood_c_pattern = "net_flux__deadwood_C__MgCO2"
-net_flux_litter_c_pattern = "net_flux__litter_C__MgCO2"
-
-gross_emis_all_C_pools_CO2_only_pattern = "gross_emissions__all_C_pools__CO2_only__MgCO2"
-gross_emis_all_C_pools_non_CO2_only_pattern = "gross_emissions__all_C_pools__non_CO2_only__MgCO2e"
-gross_emis_all_C_pools_all_gases_pattern = "gross_emissions__all_C_pools__all_gases__MgCO2e"
-
-gross_removals_all_C_pools_pattern = "gross_removals__all_C_pools__MgCO2"
-
-net_flux_all_C_pools_CO2_only_pattern = "net_flux__all_C_pools__CO2_only__MgCO2"
-net_flux_all_C_pools_all_gases_pattern = "net_flux__all_C_pools__all_gases__MgCO2e"
-
-# Intermediate outputs
-gain_year_count_pattern = "gain_year_count_during_interval"
-most_recent_year_not_tall_veg = "most_recent_year_not_tall_veg"
-year_of_forest_loss = "year_of_forest_loss"
-max_height_since_last_time_not_tall_veg = "max_height_since_last_time_not_tall_veg"
-first_time_sig_loss_from_max_height = "first_time_sig_loss_from_max_height"
-part_or_full_dist_in_earlier_intervals = "partial_or_full_dist_in_earlier_intervals"
-part_or_full_dist_in_curr_interval = "partial_or_full_dist_in_current_interval"
-times_burned_in_interval = "times_burned_in_current_interval"
-agc_emission_factor = "AGC_emission_factor_CO2_only__fraction"
-composite_primary_forest = "composite_primary_forest"
+IPCC_outputs_path_mega_zarr = f"{IPCC_outputs_path}/mega_zarr/CHUNK_SIZE_pixels/RUN_DATE/land_use_zarr.zarr"
 
 # Tolerance for difference between model and zarr chunk stat metrics.
 # There's often some rounding/float error between them, so a small difference (~10^-8) is expected.
 zarr_difference_tolerance = 0.05
 
-model_version_type_description_placeholder = 'version_MODEL_VERSION__TYPE__DESCRIPTION'
-
 veg_outputs_path = f"{full_bucket_prefix}/climate/AFOLU_flux_model/LULUCF/outputs_vegetation/{model_version_type_description_placeholder}/"
-veg_outputs_path_mega_zarr = f"{veg_outputs_path}mega_zarr/MODEL_INTERVAL_TYPE_intervals/CHUNK_SIZE_pixels/RUN_DATE/vegetation_zarr.zarr"
+veg_outputs_path_zarr = f"{veg_outputs_path}zarr/CHUNK_SIZE_pixels/RUN_DATE/vegetation_zarr.zarr"
+
+land_state_pattern = "veg_land_state_node"
+land_state_node_fire_value = 9  # State nodes that end in this value had fire
+
+agc_rf_pre_dist_pattern = "veg_removal_factor__AGC__MgC"
+
+# Gross and net fluxes (fluxes are in Mg CO2/ha/yr or Mg CO2e/ha/yr)
+agc_gross_emis_pattern = "veg_gross_emissions__AGC__MgCO2"
+bgc_gross_emis_pattern = "veg_gross_emissions__BGC__MgCO2"
+deadwood_c_gross_emis_pattern = "veg_gross_emissions__deadwood_C__MgCO2"
+litter_c_gross_emis_pattern = "veg_gross_emissions__litter_C__MgCO2"
+
+ch4_gross_emis_pattern = "veg_gross_emissions__CH4__MgCO2e"
+n2o_gross_emis_pattern = "veg_gross_emissions__N2O__MgCO2e"
+
+agc_gross_removals_pattern = "veg_gross_removals__AGC__MgCO2"
+bgc_gross_removals_pattern = "veg_gross_removals__BGC__MgCO2"
+deadwood_c_gross_removals_pattern = "veg_gross_removals__deadwood_C__MgCO2"
+litter_c_gross_removals_pattern = "veg_gross_removals__litter_C__MgCO2"
+
+net_flux_agc_pattern = "veg_net_flux__AGC__MgCO2"
+net_flux_bgc_pattern = "veg_net_flux__BGC__MgCO2"
+net_flux_deadwood_c_pattern = "veg_net_flux__deadwood_C__MgCO2"
+net_flux_litter_c_pattern = "veg_net_flux__litter_C__MgCO2"
+
+gross_emis_all_C_pools_CO2_only_pattern = "veg_gross_emissions__all_C_pools__CO2_only__MgCO2"
+gross_emis_all_C_pools_non_CO2_only_pattern = "veg_gross_emissions__all_C_pools__non_CO2_only__MgCO2e"
+gross_emis_all_C_pools_all_gases_pattern = "veg_gross_emissions__all_C_pools__all_gases__MgCO2e"
+
+gross_removals_all_C_pools_pattern = "veg_gross_removals__all_C_pools__MgCO2"
+
+net_flux_all_C_pools_CO2_only_pattern = "veg_net_flux__all_C_pools__CO2_only__MgCO2"
+net_flux_all_C_pools_all_gases_pattern = "veg_net_flux__all_C_pools__all_gases__MgCO2e"
+
+# Intermediate outputs
+forest_age_output_pattern = "forest_age_at_end_of_interval"
+forest_age_output_dir = f"{veg_outputs_path}{forest_age_output_pattern}/YEAR/years/CHUNK_SIZE_pixels/RUN_DATE/"
+
+gain_year_count_pattern = "veg_gain_year_count_during_interval"
+gain_year_count_dir = f"{veg_outputs_path}{gain_year_count_pattern}/START_END/years/CHUNK_SIZE_pixels/RUN_DATE/"
+
+most_recent_year_not_tall_veg = "veg_most_recent_year_not_tall_veg"
+most_recent_year_not_tall_veg_dir = f"{veg_outputs_path}{most_recent_year_not_tall_veg}/RUNSTART_END/year/CHUNK_SIZE_pixels/RUN_DATE/"  # Years represent from model start to current interval end
+
+max_height_since_last_time_not_tall_veg = "veg_max_height_since_last_time_not_tall_veg"
+max_height_since_last_time_not_tall_veg_dir = f"{veg_outputs_path}{max_height_since_last_time_not_tall_veg}/START_END/meters/CHUNK_SIZE_pixels/RUN_DATE/"
+
+first_time_sig_loss_from_max_height = "veg_first_time_sig_loss_from_max_height"
+first_time_sig_loss_from_max_height_dir = f"{veg_outputs_path}{first_time_sig_loss_from_max_height}/START_END/category/CHUNK_SIZE_pixels/RUN_DATE/"
+
+part_or_full_dist_in_earlier_intervals = "veg_partial_or_full_dist_in_earlier_intervals"
+part_or_full_dist_in_earlier_intervals_dir = f"{veg_outputs_path}{part_or_full_dist_in_earlier_intervals}/START_END/presence/CHUNK_SIZE_pixels/RUN_DATE/"
+
+part_or_full_dist_in_curr_interval = "veg_partial_or_full_dist_in_current_interval"
+part_or_full_dist_in_curr_interval_dir = f"{veg_outputs_path}{part_or_full_dist_in_curr_interval}/START_END/presence/CHUNK_SIZE_pixels/RUN_DATE/"
+
+burned_in_interval = "veg_burned_in_current_interval"
+burned_in_interval_dir = f"{veg_outputs_path}{burned_in_interval}/START_END/presence/CHUNK_SIZE_pixels/RUN_DATE/"
+
+agc_emission_factor = "veg_emission_factor__AGC__CO2_only__fraction"
+agc_emission_factor_dir = f"{veg_outputs_path}{agc_emission_factor}/START_END/fraction/CHUNK_SIZE_pixels/RUN_DATE/"
+
+composite_primary_forest = "veg_composite_primary_forest"
+composite_primary_forest_dir = f"{veg_outputs_path}{composite_primary_forest}/YEAR/presence/CHUNK_SIZE_pixels/RUN_DATE/"
 
 # List of output directories from vegetation model with placeholders for parts of the directory
 veg_core_output_dirs = [
-    f"{veg_outputs_path}{agc_modeled_dens_pattern}/MODEL_INTERVAL_TYPE_intervals/YEAR/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
-    f"{veg_outputs_path}{bgc_modeled_dens_pattern}/MODEL_INTERVAL_TYPE_intervals/YEAR/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
-    f"{veg_outputs_path}{deadwood_c_modeled_dens_pattern}/MODEL_INTERVAL_TYPE_intervals/YEAR/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
-    f"{veg_outputs_path}{litter_c_modeled_dens_pattern}/MODEL_INTERVAL_TYPE_intervals/YEAR/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
-    f"{veg_outputs_path}{agc_gross_emis_pattern}/MODEL_INTERVAL_TYPE_intervals/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
-    f"{veg_outputs_path}{bgc_gross_emis_pattern}/MODEL_INTERVAL_TYPE_intervals/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
-    f"{veg_outputs_path}{deadwood_c_gross_emis_pattern}/MODEL_INTERVAL_TYPE_intervals/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
-    f"{veg_outputs_path}{litter_c_gross_emis_pattern}/MODEL_INTERVAL_TYPE_intervals/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
-    f"{veg_outputs_path}{agc_gross_removals_pattern}/MODEL_INTERVAL_TYPE_intervals/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
-    f"{veg_outputs_path}{bgc_gross_removals_pattern}/MODEL_INTERVAL_TYPE_intervals/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
-    f"{veg_outputs_path}{deadwood_c_gross_removals_pattern}/MODEL_INTERVAL_TYPE_intervals/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
-    f"{veg_outputs_path}{litter_c_gross_removals_pattern}/MODEL_INTERVAL_TYPE_intervals/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
-    f"{veg_outputs_path}{ch4_gross_emis_pattern}/MODEL_INTERVAL_TYPE_intervals/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
-    f"{veg_outputs_path}{n2o_gross_emis_pattern}/MODEL_INTERVAL_TYPE_intervals/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
-    f"{veg_outputs_path}{land_state_pattern}/MODEL_INTERVAL_TYPE_intervals/START_END/CHUNK_SIZE_pixels/RUN_DATE/",
-    f"{veg_outputs_path}{agc_rf_pre_dist_pattern}/MODEL_INTERVAL_TYPE_intervals/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/"
+    f"{veg_outputs_path}{agc_modeled_dens_pattern}/YEAR/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
+    f"{veg_outputs_path}{bgc_modeled_dens_pattern}/YEAR/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
+    f"{veg_outputs_path}{deadwood_c_modeled_dens_pattern}/YEAR/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
+    f"{veg_outputs_path}{litter_c_modeled_dens_pattern}/YEAR/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
+    f"{veg_outputs_path}{agc_gross_emis_pattern}/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
+    f"{veg_outputs_path}{bgc_gross_emis_pattern}/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
+    f"{veg_outputs_path}{deadwood_c_gross_emis_pattern}/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
+    f"{veg_outputs_path}{litter_c_gross_emis_pattern}/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
+    f"{veg_outputs_path}{agc_gross_removals_pattern}/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
+    f"{veg_outputs_path}{bgc_gross_removals_pattern}/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
+    f"{veg_outputs_path}{deadwood_c_gross_removals_pattern}/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
+    f"{veg_outputs_path}{litter_c_gross_removals_pattern}/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
+    f"{veg_outputs_path}{ch4_gross_emis_pattern}/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
+    f"{veg_outputs_path}{n2o_gross_emis_pattern}/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
+    f"{veg_outputs_path}{land_state_pattern}/START_END/class/CHUNK_SIZE_pixels/RUN_DATE/",
+    f"{veg_outputs_path}{agc_rf_pre_dist_pattern}/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/"
 ]
 
 # Intermediate outputs from vegetation model
 veg_intermediate_output_dirs = [
-    f"{veg_outputs_path}{forest_age_output_pattern}/MODEL_INTERVAL_TYPE_intervals/YEAR/CHUNK_SIZE_pixels/RUN_DATE/",
-    f"{veg_outputs_path}{gain_year_count_pattern}/MODEL_INTERVAL_TYPE_intervals/START_END/CHUNK_SIZE_pixels/RUN_DATE/",
-    f"{veg_outputs_path}{most_recent_year_not_tall_veg}/RUNSTART_END/CHUNK_SIZE_pixels/RUN_DATE/", # Years represent from model start to current interval end
-    f"{veg_outputs_path}{max_height_since_last_time_not_tall_veg}/MODEL_INTERVAL_TYPE_intervals/START_END/CHUNK_SIZE_pixels/RUN_DATE/",
-    f"{veg_outputs_path}{first_time_sig_loss_from_max_height}/MODEL_INTERVAL_TYPE_intervals/START_END/CHUNK_SIZE_pixels/RUN_DATE/",
-    f"{veg_outputs_path}{part_or_full_dist_in_earlier_intervals}/MODEL_INTERVAL_TYPE_intervals/START_END/CHUNK_SIZE_pixels/RUN_DATE/",
-    f"{veg_outputs_path}{part_or_full_dist_in_curr_interval}/MODEL_INTERVAL_TYPE_intervals/START_END/CHUNK_SIZE_pixels/RUN_DATE/",
-    f"{veg_outputs_path}{times_burned_in_interval}/MODEL_INTERVAL_TYPE_intervals/START_END/CHUNK_SIZE_pixels/RUN_DATE/",
-    f"{veg_outputs_path}{agc_emission_factor}/MODEL_INTERVAL_TYPE_intervals/START_END/CHUNK_SIZE_pixels/RUN_DATE/",
-    f"{veg_outputs_path}{composite_primary_forest}/MODEL_INTERVAL_TYPE_intervals/YEAR/CHUNK_SIZE_pixels/RUN_DATE/"
+    forest_age_output_dir,
+    gain_year_count_dir,
+    most_recent_year_not_tall_veg_dir,
+    max_height_since_last_time_not_tall_veg_dir,
+    first_time_sig_loss_from_max_height_dir,
+    part_or_full_dist_in_earlier_intervals_dir,
+    part_or_full_dist_in_curr_interval_dir,
+    burned_in_interval_dir,
+    agc_emission_factor_dir,
+    composite_primary_forest_dir
 ]
 
 # Summative outputs from core vegetation model
@@ -950,27 +922,26 @@ core_veg_outputs_to_zarr = [
     agc_gross_emis_pattern, bgc_gross_emis_pattern, deadwood_c_gross_emis_pattern, litter_c_gross_emis_pattern,
     ch4_gross_emis_pattern, n2o_gross_emis_pattern,
     agc_gross_removals_pattern, bgc_gross_removals_pattern, deadwood_c_gross_removals_pattern, litter_c_gross_removals_pattern,
-    land_state_pattern, composite_primary_forest, forest_age_output_pattern
+    land_state_pattern, composite_primary_forest, forest_age_output_pattern, agc_rf_pre_dist_pattern, agc_emission_factor
 ]
 
 # Also want to add the metadata for the summative outputs to the global zarr upfront for simplicity,
 # rather than having to add more empty layers to the zarr at the summative stage
-full_veg_outputs_to_zarr = core_veg_outputs_to_zarr
-full_veg_outputs_to_zarr.extend(veg_summative_output_patterns)
+full_veg_outputs_to_zarr = core_veg_outputs_to_zarr + veg_summative_output_patterns
 
 # Summative outputs from core vegetation model
 veg_summative_output_dirs = [
-    f"{veg_outputs_path}{gross_emis_all_C_pools_CO2_only_pattern}/MODEL_INTERVAL_TYPE_intervals/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
-    f"{veg_outputs_path}{gross_emis_all_C_pools_non_CO2_only_pattern}/MODEL_INTERVAL_TYPE_intervals/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
-    f"{veg_outputs_path}{gross_emis_all_C_pools_all_gases_pattern}/MODEL_INTERVAL_TYPE_intervals/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
-    f"{veg_outputs_path}{gross_removals_all_C_pools_pattern}/MODEL_INTERVAL_TYPE_intervals/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
-    f"{veg_outputs_path}{net_flux_agc_pattern}/MODEL_INTERVAL_TYPE_intervals/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
-    f"{veg_outputs_path}{net_flux_bgc_pattern}/MODEL_INTERVAL_TYPE_intervals/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
-    f"{veg_outputs_path}{net_flux_deadwood_c_pattern}/MODEL_INTERVAL_TYPE_intervals/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
-    f"{veg_outputs_path}{net_flux_litter_c_pattern}/MODEL_INTERVAL_TYPE_intervals/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
-    f"{veg_outputs_path}{net_flux_all_C_pools_CO2_only_pattern}/MODEL_INTERVAL_TYPE_intervals/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
-    f"{veg_outputs_path}{net_flux_all_C_pools_all_gases_pattern}/MODEL_INTERVAL_TYPE_intervals/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
-    f"{veg_outputs_path}{non_soil_c_modeled_dens_pattern}/MODEL_INTERVAL_TYPE_intervals/YEAR/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/"  # Only per interval
+    f"{veg_outputs_path}{gross_emis_all_C_pools_CO2_only_pattern}/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
+    f"{veg_outputs_path}{gross_emis_all_C_pools_non_CO2_only_pattern}/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
+    f"{veg_outputs_path}{gross_emis_all_C_pools_all_gases_pattern}/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
+    f"{veg_outputs_path}{gross_removals_all_C_pools_pattern}/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
+    f"{veg_outputs_path}{net_flux_agc_pattern}/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
+    f"{veg_outputs_path}{net_flux_bgc_pattern}/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
+    f"{veg_outputs_path}{net_flux_deadwood_c_pattern}/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
+    f"{veg_outputs_path}{net_flux_litter_c_pattern}/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
+    f"{veg_outputs_path}{net_flux_all_C_pools_CO2_only_pattern}/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
+    f"{veg_outputs_path}{net_flux_all_C_pools_all_gases_pattern}/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
+    f"{veg_outputs_path}{non_soil_c_modeled_dens_pattern}/YEAR/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/"  # Only per interval
 ]
 
 
@@ -1003,12 +974,12 @@ net_flux_all_C_pools_all_gases_LULUCF_pattern = "LULUCF_net_flux__all_C_pools__a
 
 # Summative outputs used for LULUCF totals
 veg_summative_for_LULUCF_output_dirs = [
-    f"{veg_outputs_path}{gross_emis_all_C_pools_CO2_only_pattern}/MODEL_INTERVAL_TYPE_intervals/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
-    f"{veg_outputs_path}{gross_emis_all_C_pools_non_CO2_only_pattern}/MODEL_INTERVAL_TYPE_intervals/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
-    f"{veg_outputs_path}{gross_emis_all_C_pools_all_gases_pattern}/MODEL_INTERVAL_TYPE_intervals/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
-    f"{veg_outputs_path}{gross_removals_all_C_pools_pattern}/MODEL_INTERVAL_TYPE_intervals/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
-    f"{veg_outputs_path}{net_flux_all_C_pools_CO2_only_pattern}/MODEL_INTERVAL_TYPE_intervals/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
-    f"{veg_outputs_path}{net_flux_all_C_pools_all_gases_pattern}/MODEL_INTERVAL_TYPE_intervals/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/"
+    f"{veg_outputs_path}{gross_emis_all_C_pools_CO2_only_pattern}/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
+    f"{veg_outputs_path}{gross_emis_all_C_pools_non_CO2_only_pattern}/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
+    f"{veg_outputs_path}{gross_emis_all_C_pools_all_gases_pattern}/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
+    f"{veg_outputs_path}{gross_removals_all_C_pools_pattern}/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
+    f"{veg_outputs_path}{net_flux_all_C_pools_CO2_only_pattern}/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
+    f"{veg_outputs_path}{net_flux_all_C_pools_all_gases_pattern}/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/"
 ]
 
 ### Soil organic carbon (SOC) timeseries from OpenGeoHub (OGH) (URIs from https://github.com/openlandmap/soildb/blob/main/tables/OpenLandMap_soildb_COGS.csv)
@@ -1096,18 +1067,18 @@ soil_output_patterns = [
     net_flux_all_C_pools_CO2_only_soil_pattern
 ]
 soil_output_dirs = [
-    f"{SOC_outputs_path}{gross_emis_all_C_pools_CO2_only_soil_pattern}/MODEL_INTERVAL_TYPE_intervals/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
-    f"{SOC_outputs_path}{gross_emis_all_C_pools_non_CO2_only_soil_pattern}/MODEL_INTERVAL_TYPE_intervals/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
-    f"{SOC_outputs_path}{gross_emis_all_C_pools_all_gases_soil_pattern}/MODEL_INTERVAL_TYPE_intervals/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
-    f"{SOC_outputs_path}{net_flux_all_C_pools_CO2_only_soil_pattern}/MODEL_INTERVAL_TYPE_intervals/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
-    f"{SOC_outputs_path}{net_flux_all_C_pools_CO2_only_soil_pattern}/MODEL_INTERVAL_TYPE_intervals/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/"
+    f"{SOC_outputs_path}{gross_emis_all_C_pools_CO2_only_soil_pattern}/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
+    f"{SOC_outputs_path}{gross_emis_all_C_pools_non_CO2_only_soil_pattern}/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
+    f"{SOC_outputs_path}{gross_emis_all_C_pools_all_gases_soil_pattern}/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
+    f"{SOC_outputs_path}{net_flux_all_C_pools_CO2_only_soil_pattern}/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
+    f"{SOC_outputs_path}{net_flux_all_C_pools_CO2_only_soil_pattern}/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/"
 ]
 
 
 ### LULUCF summative outputs
 
 LULUCF_outputs_path = f"{full_bucket_prefix}/climate/AFOLU_flux_model/LULUCF/outputs_LULUCF_totals/{model_version_type_description_placeholder}/"
-LULUCF_outputs_path_zarr = f"{LULUCF_outputs_path}zarr/MODEL_INTERVAL_TYPE_intervals/CHUNK_SIZE_pixels/RUN_DATE/"
+LULUCF_outputs_path_zarr = f"{LULUCF_outputs_path}zarr/CHUNK_SIZE_pixels/RUN_DATE/"
 
 LULUCF_output_patterns = [
     gross_emis_all_C_pools_CO2_only_LULUCF_pattern,
@@ -1118,16 +1089,16 @@ LULUCF_output_patterns = [
     net_flux_all_C_pools_all_gases_LULUCF_pattern
 ]
 LULUCF_output_dirs = [
-    f"{LULUCF_outputs_path}{gross_emis_all_C_pools_CO2_only_LULUCF_pattern}/MODEL_INTERVAL_TYPE_intervals/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
-    f"{LULUCF_outputs_path}{gross_emis_all_C_pools_non_CO2_only_LULUCF_pattern}/MODEL_INTERVAL_TYPE_intervals/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
-    f"{LULUCF_outputs_path}{gross_emis_all_C_pools_all_gases_LULUCF_pattern}/MODEL_INTERVAL_TYPE_intervals/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
-    f"{LULUCF_outputs_path}{gross_removals_all_C_pools_LULUCF_pattern}/MODEL_INTERVAL_TYPE_intervals/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
-    f"{LULUCF_outputs_path}{net_flux_all_C_pools_CO2_only_LULUCF_pattern}/MODEL_INTERVAL_TYPE_intervals/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
-    f"{LULUCF_outputs_path}{net_flux_all_C_pools_all_gases_LULUCF_pattern}/MODEL_INTERVAL_TYPE_intervals/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/"
+    f"{LULUCF_outputs_path}{gross_emis_all_C_pools_CO2_only_LULUCF_pattern}/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
+    f"{LULUCF_outputs_path}{gross_emis_all_C_pools_non_CO2_only_LULUCF_pattern}/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
+    f"{LULUCF_outputs_path}{gross_emis_all_C_pools_all_gases_LULUCF_pattern}/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
+    f"{LULUCF_outputs_path}{gross_removals_all_C_pools_LULUCF_pattern}/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
+    f"{LULUCF_outputs_path}{net_flux_all_C_pools_CO2_only_LULUCF_pattern}/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/",
+    f"{LULUCF_outputs_path}{net_flux_all_C_pools_all_gases_LULUCF_pattern}/START_END/PER_HA_OR_PIXEL/CHUNK_SIZE_pixels/RUN_DATE/"
 ]
 
 LULUCF_annual_zarr_name = "LULUCF_annual.zarr"
-LULUCF_avg_zarr_name = f"LULUCF_avg_{interval_end_years_annual[0]}_{interval_end_years_annual[-1]}.zarr"
+LULUCF_avg_zarr_name = f"LULUCF_avg_{veg_outputs_years[0]}_{veg_outputs_years[-1]}.zarr"
 
 
 #######
@@ -1219,7 +1190,7 @@ drivers_of_loss_test_chunk = [27, -9, 28, -8]  # 7 in top-left, 3 in top-right, 
 first_year_LC_composite_zarr_date = '20260611'
 first_year_LC_composite_zarr_dtype = 'uint8'
 first_year_LC_composite_pattern = 'first_year_LC_composite'
-first_year_LC_composite_geotif_path = f'{land_cover_annual_path}{first_model_year_annual}/'
+first_year_LC_composite_geotif_path = f'{land_cover_annual_path}{LC_first_year}/'
 first_year_LC_composite_zarr_path = f"{contextual_zarr_path}{first_year_LC_composite_pattern}/v2/{first_year_LC_composite_zarr_date}_fillValue_removed/{first_year_LC_composite_pattern}_{first_year_LC_composite_zarr_date}.zarr"
 first_year_LC_composite_test_chunk = [19, 44, 20, 45] # 145 in top-left, 244 in top right, 24 in bottom right, 24 in bottom left
 
@@ -1229,7 +1200,7 @@ first_year_LC_composite_test_chunk = [19, 44, 20, 45] # 145 in top-left, 244 in 
 
 state_node_lookup_table_local = "/mnt/c/GIS/git/AFOLU_GHG_flux_model/src/LULUCF/LULUCF_state_node_lookup_table.xlsx"
 state_node_lookup_table_s3 = "http://gfw2-data.s3.amazonaws.com/climate/AFOLU_flux_model/LULUCF/state_node_lookup_tables/LULUCF_state_node_lookup_table.xlsx"
-sheet = "v105_20260601"
+sheet = "v106_20261006"
 
 primary_forest_IFL_codes = np.array([0, 1], dtype=np.uint8)
 
@@ -2128,12 +2099,12 @@ emissions_colors_rgb = net_colors_rgb[5:]
 # Percentile at which map color saturates and the min and max values on legend (0.5 -> 0.5 and 99.5 percentiles)
 saturation_percentile = 0.5
 
-veg_pres_text = f"Vegetation fluxes: v{veg_model_version}, {interval_end_years_annual[0]}-{last_model_year_annual}"
+veg_pres_text = f"Vegetation fluxes: v{veg_model_version}, {veg_outputs_years[0]}-{LC_last_year}"
 organic_soil_pres_text = f"Organic soil: v{organic_soil_model_version}, 2021-2024"
 mineral_soil_pres_text = f"Mineral soil: v{SOC_model_version}, 2021-2022"
 cropland_pres_text = f"Cropland: vYYYYMMDD, ca. 2020"
 livestock_pres_text = f"Livestock: vYYYYMMDD, ca. 2020"
-legend_percentile_disclaimer = f"Legend value range represents {saturation_percentile} and {1-saturation_percentile} percentiles of fluxes."
+legend_percentile_disclaimer = f"Legend value range represents {saturation_percentile} and {100-saturation_percentile} percentiles of fluxes."
 
 # Output global aggregated jpeg names
 three_panel_jpeg_base = f"three_panels__4km_aggregation__v{veg_model_version}"
@@ -2153,3 +2124,29 @@ alt_AGB = 'ctrees_starting_AGC'
 alt_RF = 'alternative_RF'
 
 model_type_options = ['standard', low_EF, high_EF, alt_AGB, alt_RF]
+
+mineral_soil_year_map = {
+    2016: 2020,
+    2017: 2020,
+    2018: 2020,
+    2019: 2020,
+    2020: 2020,
+    2021: 2020,
+    2022: 2020,
+    2023: 2020,
+    2024: 2020,
+}
+
+# Organic soil:
+# Use strings because these are interval directory names, not integers.
+organic_soil_year_map = {
+    2016: "2016_2020",
+    2017: "2016_2020",
+    2018: "2016_2020",
+    2019: "2016_2020",
+    2020: "2016_2020",
+    2021: "2021_2024",
+    2022: "2021_2024",
+    2023: "2021_2024",
+    2024: "2021_2024",
+}

@@ -1,4 +1,5 @@
 import os
+import concurrent.futures
 import boto3
 import fsspec
 import pandas as pd
@@ -22,18 +23,16 @@ from src.utilities import constants_and_names as cn
 from src.utilities import log_utilities as lu
 from src.utilities import universal_utilities as uu
 
-# Creates the s3 paths for the raw and rechunked mega-zarrs
-def create_zarr_path(zarr_basic_path, chunk_size_pixels, interval_type,
-                     model_type, model_version, model_path_description,
-                     run_date, main_logger):
+# Creates the s3 paths for the raw zarr
+def create_zarr_path(zarr_basic_path, chunk_size_pixels, run_date, main_logger,
+                     model_version=None, model_type=None, model_path_description=None):
 
     # Sets the output zarr location based on the model run
     mega_zarr_path = zarr_basic_path.replace(cn.model_version_type_description_placeholder, f"version_{model_version}__{model_type}__{model_path_description}")
-    mega_zarr_path = mega_zarr_path.replace("MODEL_INTERVAL_TYPE", interval_type)
     mega_zarr_path = mega_zarr_path.replace("RUN_DATE", run_date)
     mega_zarr_path = mega_zarr_path.replace("CHUNK_SIZE", str(chunk_size_pixels))
 
-    main_logger.info(f"Zarr path to use: {mega_zarr_path}")
+    main_logger.info(f"\nZarr path to use: {mega_zarr_path}")
 
     return mega_zarr_path
 
@@ -65,7 +64,7 @@ def initialize_global_zarr(store_url, dataset_keys, n_years, chunk_size, main_lo
     # Checks if zarr already exists at that location. Does not make one if it already exits.
     # per https://chatgpt.com/g/g-p-69399a7fcc808191b337d3fac695447c-afolu-flux-model/c/6945fc55-7d3c-832d-9724-c718ec0abbe3
     if fs.exists(store_url):
-        main_logger.info(f"Mega-zarr already exists at {store_url}. Skipping initialization: {uu.timestr()}")
+        main_logger.info(f"Zarr already exists at {store_url}. Skipping initialization: {uu.timestr()}")
         return
 
     # Computes dimensions
@@ -98,7 +97,7 @@ def initialize_global_zarr(store_url, dataset_keys, n_years, chunk_size, main_lo
     encoding = {}
 
     for key in dataset_keys:
-        main_logger.info(f"Creating {key} in global mega-zarr: {uu.timestr()}")
+        main_logger.info(f"Creating {key} in global zarr: {uu.timestr()}")
 
         # Rather than pre-creating an output datatype dictionary, I'm taking the hard-coded route
         # and just assigning the output datatype here for each dataset that goes in the zarr
@@ -116,9 +115,13 @@ def initialize_global_zarr(store_url, dataset_keys, n_years, chunk_size, main_lo
             dtype = 'float32'
         elif "gain" in key:
             dtype = 'float32'
+        elif "factor" in key:
+            dtype = 'float32'
         elif cn.land_state_pattern in key:
             dtype = 'uint32'
         elif cn.composite_primary_forest in key:
+            dtype = 'uint8'
+        elif cn.starting_composite_primary_forest_pattern in key:
             dtype = 'uint8'
         elif cn.forest_age_output_pattern in key:
             dtype = 'uint16'
@@ -173,7 +176,7 @@ def initialize_global_zarr(store_url, dataset_keys, n_years, chunk_size, main_lo
     main_logger.info(f"dataset info: {ds}: {uu.timestr()}")
 
     # Writes only metadata to s3 (lazy), not values
-    main_logger.info(f"Writing metadata for mega-zarr: {uu.timestr()}")
+    main_logger.info(f"Writing metadata for zarr: {uu.timestr()}")
     mapper = fs.get_mapper(store_url)
     ds.to_zarr(
         store=mapper,
@@ -183,10 +186,10 @@ def initialize_global_zarr(store_url, dataset_keys, n_years, chunk_size, main_lo
         zarr_format=3
     )
 
-    main_logger.info(f"Created metadata for mega-zarr: {uu.timestr()}")
+    main_logger.info(f"Created metadata for zarr: {uu.timestr()}")
 
     z = zarr.open_group(mapper, mode="r")
-    main_logger.info(f"Mega-zarr group info: {z.info}: {uu.timestr()}")
+    main_logger.info(f"Zarr group info: {z.info}: {uu.timestr()}")
 
     # Clean _FillValue in populated zarr
     # Need to remove _FillValue attribute in zarr because it's being encoded in some way that is incompatible with xarray while using zarr v3,
@@ -208,7 +211,7 @@ def initialize_global_zarr(store_url, dataset_keys, n_years, chunk_size, main_lo
     main_logger.info(f"Cleaned _FillValue from Zarr metadata: {uu.timestr()}")
 
     end_time = time.time()
-    main_logger.info(f"Initialized spatial mega-zarr metadata at {store_url} in {round(end_time-start_time)} seconds: {uu.timestr()}")
+    main_logger.info(f"Initialized spatial zarr metadata at {store_url} in {round(end_time-start_time)} seconds: {uu.timestr()}")
 
 def initialize_ipcc_global_zarr(store_url, chunk_size, main_logger, fill_value=0):
     dataset_keys = [
@@ -307,92 +310,120 @@ def initialize_ipcc_global_zarr(store_url, chunk_size, main_logger, fill_value=0
     main_logger.info(f"Initialized IPCC global zarr at {store_url}: {uu.timestr()}")
 
 
-# Populates pre-existing global mega-zarr with select output numpy arrays (out_dict_all_dtypes)
+# Populates pre-existing global zarr with select output numpy arrays (out_dict_all_dtypes)
 # Accelerated by writing all years at once
-# per https://chatgpt.com/g/g-p-69399a7fcc808191b337d3fac695447c-afolu-flux-model/c/694612e9-0d2c-832f-8b6d-e7cb247ff781
+# Originally per https://chatgpt.com/g/g-p-69399a7fcc808191b337d3fac695447c-afolu-flux-model/c/694612e9-0d2c-832f-8b6d-e7cb247ff781
+# and modified in Claude session 'NoData handling for chunk stats and fluxes'
 def populate_zarr(bounds, bounds_str, create_zarr, interval_end_years, is_large_run, logger_worker, mega_zarr_path,
-                  out_dict_all_dtypes, outputs_to_zarr, stage, tile_id):
+                  out_dict_all_dtypes, outputs_to_zarr, stage, tile_id, year_in_array_name=False):
 
     if not create_zarr:
         lu.print_and_log(f"Not writing outputs for {bounds_str} in {tile_id} to global zarr: {uu.timestr()}", False, logger_worker)
         return
 
-    lu.print_and_log(f"Writing select outputs to global zarr for {bounds_str} in {tile_id}: {uu.timestr()}", is_large_run, logger_worker)
+    lu.print_and_log(f"Writing selected outputs to global zarr for {bounds_str} in {tile_id}: {uu.timestr()}", is_large_run, logger_worker)
 
-    uu.rename_s3_task_file(stage, bounds, "zarr_population_", is_large_run, logger_worker)
     zarr_start = time.time()
 
-    # Opens pre-created global mega-zarr
+    # Opens pre-created global zarr
     fs = fsspec.filesystem("s3", anon=False)
     mapper = fs.get_mapper(mega_zarr_path)
     z = zarr.open(mapper, mode="r+")
-
-    # lu.print_and_log(f"Available datasets in global mega-zarr: {list(z.array_keys())}: {uu.timestr()}", is_large_run, logger_worker)
-    # print("outputs_to_zarr:", outputs_to_zarr)
-
-    # Creates list of zarr datasets with unit (but not year)
-    outputs_to_zarr_with_pattern = []
-    for output_to_zarr in outputs_to_zarr:
-        pattern_with_units, pattern_with_units_years = add_units_year_to_pattern(output_to_zarr, 0)
-        outputs_to_zarr_with_pattern.append(pattern_with_units)
-
-    # Pre-opens Zarr arrays once rather than repeatedly for each dataset during the for loop
-    zarr_arrays = {
-        var: z[var]
-        for var in outputs_to_zarr_with_pattern
-        if var in z
-    }
-    # print("zarr_arrays:", zarr_arrays)
 
     # Computes spatial indices once
     lat_start, lon_start = latlon_to_global_zarr_indices(bounds[3], bounds[0], cn.resolution)  # north, west
     lat_end, lon_end = latlon_to_global_zarr_indices(bounds[1], bounds[2], cn.resolution)  # south, east
 
-    n_years = len(interval_end_years)
     ny = lat_end - lat_start
     nx = lon_end - lon_start
 
-    # Writes each variable as a full time block
-    for output_to_zarr_pattern_unit, zarr_array in zarr_arrays.items():
+    # For zarrs where each year is its own separately-named array with a single time slot (starting
+    # carbon pools -- the year is baked into the array name itself), there's no shared multi-year array
+    # per variable to pre-resolve like the branch below does. Each (variable, year) pair names its own
+    # array and has to be resolved and written individually.
+    if year_in_array_name:
 
-        dtype = zarr_array.dtype
+        for output_to_zarr in outputs_to_zarr:
+            for year in interval_end_years:
 
-        block = np.empty((n_years, ny, nx), dtype=dtype)
+                _, pattern_with_units_years = add_units_year_to_pattern(output_to_zarr, year)
 
-        has_any_data = False
-        # print("output_to_zarr_pattern_unit:", output_to_zarr_pattern_unit)
+                if pattern_with_units_years not in z:
+                    lu.print_and_log(f"Skipping {pattern_with_units_years}: not found in zarr", False, logger_worker)
+                    continue
 
-        for i, year in enumerate(interval_end_years):
-            pattern_with_units_years = f"{output_to_zarr_pattern_unit}_{year}"
-            # print("pattern_with_units_years:", pattern_with_units_years)
+                zarr_array = z[pattern_with_units_years]
 
-            # Used for output dictionary with years, e.g., vegetation model outputs.
-            if pattern_with_units_years in out_dict_all_dtypes:
-                block[i, :, :] = out_dict_all_dtypes[pattern_with_units_years]
-                has_any_data = True
-            # In case the output dictionary doesn't have unit/years. Used for starting carbon pools.
-            elif output_to_zarr_pattern_unit in out_dict_all_dtypes:
-                block[i, :, :] = out_dict_all_dtypes[output_to_zarr_pattern_unit]
-                has_any_data = True
+                if pattern_with_units_years in out_dict_all_dtypes:
+                    block = out_dict_all_dtypes[pattern_with_units_years].astype(zarr_array.dtype)[np.newaxis, :, :]
+                    zarr_array[0:1, lat_start:lat_end, lon_start:lon_end] = block
+                else:
+                    lu.print_and_log(f"Skipping {pattern_with_units_years}: no data found for this year", False, logger_worker)
+
+    # Zarrs where the year isn't in the array name
+    else:
+
+        # Creates list of zarr datasets with unit (but not year)
+        outputs_to_zarr_with_pattern = []
+        for output_to_zarr in outputs_to_zarr:
+            pattern_with_units, pattern_with_units_years = add_units_year_to_pattern(output_to_zarr, 0)
+            outputs_to_zarr_with_pattern.append(pattern_with_units)
+
+        # Pre-opens Zarr arrays once rather than repeatedly for each dataset during the for loop
+        zarr_arrays = {
+            var: z[var]
+            for var in outputs_to_zarr_with_pattern
+            if var in z
+        }
+
+        # Raises error if the variable isn't found in the zarr.
+        # Otherwise this keeps running even if the variable isn't int he zarr.
+        # From Claude session 'LULUCF 30-m outputs script'
+        missing = set(outputs_to_zarr_with_pattern) - set(zarr_arrays)
+        if missing:
+            raise KeyError(f"Variables not found in zarr {mega_zarr_path}: {missing}")
+
+        n_years = len(interval_end_years)
+
+        # Writes each variable as a full time block
+        for output_to_zarr_pattern_unit, zarr_array in zarr_arrays.items():
+
+            dtype = zarr_array.dtype
+
+            block = np.empty((n_years, ny, nx), dtype=dtype)
+
+            has_any_data = False
+
+            for i, year in enumerate(interval_end_years):
+                pattern_with_units_years = f"{output_to_zarr_pattern_unit}_{year}"
+
+                # Used for output dictionary with years, e.g., vegetation model outputs.
+                if pattern_with_units_years in out_dict_all_dtypes:
+                    block[i, :, :] = out_dict_all_dtypes[pattern_with_units_years]
+                    has_any_data = True
+                # In case the output dictionary doesn't have unit/years. Used for starting composite primary forest.
+                elif output_to_zarr_pattern_unit in out_dict_all_dtypes:
+                    block[i, :, :] = out_dict_all_dtypes[output_to_zarr_pattern_unit]
+                    has_any_data = True
+                else:
+                    # Fills with Zarr fill_value if missing
+                    fill = zarr_array.fill_value
+                    if fill is None:
+                        fill = np.nan
+                    block[i, :, :] = fill
+
+            # Only writes if at least one year exists for this variable
+            if has_any_data:
+                zarr_array[
+                0:n_years,
+                lat_start:lat_end,
+                lon_start:lon_end
+                ] = block
             else:
-                # Fills with Zarr fill_value if missing
-                fill = zarr_array.fill_value
-                if fill is None:
-                    fill = np.nan
-                block[i, :, :] = fill
+                lu.print_and_log(f"Skipping {output_to_zarr_pattern_unit}: no data found for any year", False, logger_worker)
 
-        # Only writes if at least one year exists for this variable
-        if has_any_data:
-            zarr_array[
-            0:n_years,
-            lat_start:lat_end,
-            lon_start:lon_end
-            ] = block
-        else:
-            lu.print_and_log(f"Skipping {output_to_zarr_pattern_unit}: no data found for any year", False, logger_worker)
-
-        del block
-        gc.collect()
+            del block
+            gc.collect()
 
     zarr_end = time.time()
     lu.print_and_log(f"Wrote outputs to global zarr for {bounds_str} in {tile_id} in {round(zarr_end - zarr_start)} seconds: {uu.timestr()}",False, logger_worker)
@@ -405,7 +436,6 @@ def populate_ipcc_zarr(bounds, bounds_str, create_zarr, is_large_run, logger_wor
         return
 
     lu.print_and_log(f"Writing IPCC outputs to global zarr for {bounds_str} in {tile_id}: {uu.timestr()}", is_large_run, logger_worker)
-    uu.rename_s3_task_file(stage, bounds, "zarr_population_", is_large_run, logger_worker)
 
     fs = fsspec.filesystem("s3", anon=False)
     mapper = fs.get_mapper(mega_zarr_path)
@@ -415,7 +445,7 @@ def populate_ipcc_zarr(bounds, bounds_str, create_zarr, is_large_run, logger_wor
     lat_end, lon_end = latlon_to_global_zarr_indices(bounds[1], bounds[2], cn.resolution)
 
     # Annual land use and node code: indices 0-9 map to 2015-2024.
-    for i, year in enumerate(cn.years_annual):
+    for i, year in enumerate(cn.LC_years):
         class_key = f"{cn.IPCC_class_pattern}_{year}"
         node_key = f"{cn.IPCC_node_pattern}_{year}"
 
@@ -426,7 +456,7 @@ def populate_ipcc_zarr(bounds, bounds_str, create_zarr, is_large_run, logger_wor
             z[cn.IPCC_node_pattern][i, lat_start:lat_end, lon_start:lon_end] = out_dict[node_key]
 
     # LU change: indices 1-9 (based on end year) map to intervals, index 0 stays empty.
-    for i, (start_year, end_year) in enumerate(zip(cn.years_annual[:-1], cn.years_annual[1:])):
+    for i, (start_year, end_year) in enumerate(zip(cn.LC_years[:-1], cn.LC_years[1:])):
         change_key = f"{cn.IPCC_change_pattern}_{start_year}_{end_year}"
 
         if change_key in out_dict:
@@ -539,7 +569,7 @@ def remove_FillValue(zarr_path):
 
 # Calculates regular chunk stats in 1x1 deg chunk of dataset-year slice of zarr.
 # Chunk stats are calculated using the same function as used on numpy array outputs from models.
-def zarr_1x1_deg_stats(bounds, var_name, zarr_path, interval_end_years):
+def zarr_1x1_deg_stats(bounds, var_name, zarr_path, interval_end_years, nodata_val=np.nan, year_in_array_name=False):
 
     bounds_str = uu.boundstr(bounds)  # String form of chunk bounds, from e.g., [8, -1, 9, 0] to 8_-1_9_0
     tile_id = uu.xy_to_tile_id(bounds[0], bounds[3])  # tile_id in YYN/S_XXXE/W
@@ -576,47 +606,56 @@ def zarr_1x1_deg_stats(bounds, var_name, zarr_path, interval_end_years):
     # print(f"Opening zarr for {bounds_str}")
     zarr_group = zarr.open(zarr_mapper, mode="r", use_consolidated=False)
     # print(f"Getting array for {bounds_str}")
-    zarr_chunk_array = zarr_group[pattern_with_units][:, lat0:lat1, lon0:lon1]
+
+    # For zarrs with one shared multi-year array per variable (vegetation, SOC, organic soil),
+    # the array is opened once here and sliced by year below. For zarrs where each year
+    # is its own separately-named array with a single time slot (e.g., starting carbon pools -- the year is baked
+    # into the array name itself), there's no shared array to open up front; each year's array is opened
+    # individually inside the loop instead.
+    # Per Claude session 'NoData handling for chunk stats and fluxes'
+    if not year_in_array_name:
+        zarr_chunk_array = zarr_group[pattern_with_units][:, lat0:lat1, lon0:lon1]
 
     for year_idx, year in enumerate(interval_end_years):
 
-        zarr_chunk_array_year = zarr_chunk_array[year_idx]
-
-        # The dataset pattern being analyzed, with year and units added
-        # print("var_name:", var_name)
         pattern_with_units, pattern_with_units_years = add_units_year_to_pattern(var_name, year)
-        # print("pattern_with_units_years:", pattern_with_units_years)
 
-        # print(f"Calculating stats for {bounds_str}")
-        zarr_stats_raw_year = uu.calculate_stats(zarr_chunk_array_year, pattern_with_units_years, bounds_str, tile_id, 'zarr_stats')
-        # print(zarr_stats_raw_year)
+        if year_in_array_name:
+            zarr_chunk_array_year = zarr_group[pattern_with_units_years][0, lat0:lat1, lon0:lon1]
+        else:
+            zarr_chunk_array_year = zarr_chunk_array[year_idx]
+
+        # Float zarrs always use NaN as NoData in this codebase (matches the fill_value the zarr
+        # was created with -- see initialize_global_zarr). Overriding here means callers don't need
+        # to know or track that themselves for float layers.
+        # Integer zarrs have no universal "NaN" equivalent, so they keep whatever nodata_val the caller passed in.
+        if np.issubdtype(zarr_chunk_array_year.dtype, np.floating):
+            nodata_val = np.nan
+
+        zarr_stats_raw_year = uu.calculate_stats(zarr_chunk_array_year, pattern_with_units_years, bounds_str, tile_id,
+                                                 'zarr_stats', None, nodata_val)
 
         zarr_stats_raw_all_years.append(zarr_stats_raw_year)
 
-    # end_time = time.time()
-    # print(f"  Calculated stats for {pattern_with_units_years} for {year} for {bounds} in {round(end_time - start_time)} seconds: {uu.timestr()}")
-
-    # print(f"zarr_stats_raw for {bounds_str}: {zarr_stats_raw}")
-
-    # Returns the chunk stats from the zarr as a list of dictionaries, with each element being one chunk
     return zarr_stats_raw_all_years
 
 
 # Parallelizes stats calculation in 1x1 deg chunks in zarr for a given dataset-year
-def run_parallel_stats(client, chunk_list, var, zarr_path, interval_end_years):
+def run_parallel_stats(client, chunk_list, var, zarr_path, output_years, nodata_val=np.nan, year_in_array_name=False):
 
     futures = []
 
     # Iterates through all chunks in the list for a given dataset-year
     for chunk in chunk_list:
         future = client.submit(zarr_1x1_deg_stats,
-                               chunk, var, zarr_path, interval_end_years, retries=2)
+                               chunk, var, zarr_path, output_years, nodata_val, year_in_array_name, retries=2)
         futures.append(future)
 
     # List of dictionaries, where each dictionary is stats for a single chunk
     results = client.gather(futures)
 
     return results
+
 
 def ipcc_zarr_1x1_deg_stats(bounds, var, zarr_path):
     bounds_str = uu.boundstr(bounds)
@@ -632,12 +671,12 @@ def ipcc_zarr_1x1_deg_stats(bounds, var, zarr_path):
     stats = []
 
     if var in {cn.IPCC_class_pattern, cn.IPCC_node_pattern}:
-        for i, year in enumerate(cn.years_annual):
+        for i, year in enumerate(cn.LC_years):
             key = f"{var}_{year}"
             arr = z[var][i, lat0:lat1, lon0:lon1]
             stats.append(uu.calculate_ipcc_stats(arr, key, bounds_str, tile_id, "zarr_stats"))
     elif var == cn.IPCC_change_pattern:
-        for i, (start_year, end_year) in enumerate(zip(cn.years_annual[:-1], cn.years_annual[1:])):
+        for i, (start_year, end_year) in enumerate(zip(cn.LC_years[:-1], cn.LC_years[1:])):
             key = f"{cn.IPCC_change_pattern}_{start_year}_{end_year}"
             arr = z[var][i+1, lat0:lat1, lon0:lon1]
             stats.append(uu.calculate_ipcc_stats(arr, key, bounds_str, tile_id, "zarr_stats"))
@@ -648,6 +687,7 @@ def ipcc_zarr_1x1_deg_stats(bounds, var, zarr_path):
         raise ValueError(f"Unsupported IPCC zarr variable: {var}")
 
     return stats
+
 
 def run_parallel_ipcc_stats(client, chunk_list, var, zarr_path):
     if client is None:
@@ -693,7 +733,7 @@ def compare_dataset_year_chunk_stats(all_merged_tables, chunk_stats_variable_zar
     subset_model_table = model_table[model_table['pattern'].str.contains(var_name, na=False)].copy()
 
     # For chunk stat comparisons of starting year data, the geotif chunk stats chunk_name has 'no year range'. Need to replace with the starting year.
-    subset_model_table['chunk_name'] = subset_model_table['chunk_name'].str.replace('_no year range', f'_{cn.first_model_year_annual}', regex=False)
+    subset_model_table['chunk_name'] = subset_model_table['chunk_name'].str.replace('_no year range', f'_{cn.LC_first_year}', regex=False)
     # print("var_name:", var_name)
     # print("subset_model_table", subset_model_table)
     # print("subset_model_table chunk_name", subset_model_table['chunk_name'].iloc[0])
@@ -878,6 +918,11 @@ def add_units_year_to_pattern(core_pattern, year):
     if "emission_factor" in core_pattern:
         pattern_with_units = f"{core_pattern}"
         pattern_with_units_years = f"{core_pattern}_{year}"
+    elif cn.starting_C_pools_LC_masked_source_flag_pattern in core_pattern:
+        # Must come before the "density" check below -- this pattern contains "density" as a substring
+        # even though it's a classification code, not a density value, and takes no units suffix.
+        pattern_with_units = f"{core_pattern}"
+        pattern_with_units_years = f"{core_pattern}_{year}"
     elif "density" in core_pattern:
         pattern_with_units = f"{core_pattern}_ha"
         pattern_with_units_years = f"{core_pattern}_ha_{year}"
@@ -1023,7 +1068,7 @@ def create_10x10_deg_geotif_from_zarr(var, year_idx, tile_id, raw_path, output_b
     # If creating outputs from the model start year, it just uses that year.
     # Renames variable to use units and year.
     if use_start_year == True:
-        year = cn.first_model_year_annual
+        year = cn.LC_first_year
         if append_start_year_to_var:
             var_with_unit = f"{var_per_ha}_{year}"
         else:
@@ -1038,7 +1083,7 @@ def create_10x10_deg_geotif_from_zarr(var, year_idx, tile_id, raw_path, output_b
         elif "SOC_gain" in var:
             year = cn.SOC_change_intervals[year_idx]
         else:  # Vegetation timeseries
-            year = cn.interval_end_years_annual[year_idx]
+            year = cn.veg_outputs_years[year_idx]
         var_with_unit = var_per_ha  # Doesn't add year to variable/unit name
 
     # Open Zarr group using fsspec mapper
@@ -1182,15 +1227,25 @@ def create_10x10_deg_geotif_from_zarr(var, year_idx, tile_id, raw_path, output_b
         # GeoTransform for coarse (0.04 deg) resolution grid
         coarse_transform = from_origin(min_x, max_y, cn.global_geotif_resolution, cn.global_geotif_resolution)
 
-        # Writes per-ha geotif to S3
-        valid_pixel_count_per_ha = uu.write_single_geotiff_to_s3(var, year, tile_id, data_per_ha, no_data_val, transform, s3_filename_per_ha, logger_worker)
+        # Writes per-ha, per-pixel, and coarse geotifs to S3 in parallel using concurrent threads.
+        # Per-pixel and coarse only apply to float32 outputs (numeric model outputs).
+        # From Claude session 'LULUCF 30-m outputs script'
+        is_float32 = model_zarr_store[var_with_unit].dtype == np.float32
 
-        # Conditionally writes per-pixel output and 0.04x0.04 res output (only if dataset is float32, i.e. numeric output from model).
-        if model_zarr_store[var_with_unit].dtype == np.float32:
-            valid_pixel_count_per_pixel = uu.write_single_geotiff_to_s3(var, year, tile_id, data_per_pixel, no_data_val, transform, s3_filename_per_pixel, logger_worker)
+        upload_tasks = [
+            (var, year, tile_id, data_per_ha, no_data_val, transform, s3_filename_per_ha, logger_worker),
+        ]
+        if is_float32:
+            upload_tasks.append((var, year, tile_id, data_per_pixel, no_data_val, transform, s3_filename_per_pixel, logger_worker))
+            upload_tasks.append((var, year, tile_id, coarse_agg, no_data_val, coarse_transform, s3_filename_coarse, logger_worker))
 
-            # valid_pixel_count_coarse not used. Not doing anything with stats from the aggregated output
-            valid_pixel_count_coarse = uu.write_single_geotiff_to_s3(var, year, tile_id, coarse_agg, no_data_val, coarse_transform, s3_filename_coarse, logger_worker)
+        with concurrent.futures.ThreadPoolExecutor(max_workers=3) as executor:
+            upload_results = list(executor.map(lambda args: uu.write_single_geotiff_to_s3(*args), upload_tasks))
+
+        valid_pixel_count_per_ha = upload_results[0]
+        if is_float32:
+            valid_pixel_count_per_pixel = upload_results[1]
+            valid_pixel_count_coarse = upload_results[2]
         else:
             valid_pixel_count_per_pixel = None
             valid_pixel_count_coarse = None

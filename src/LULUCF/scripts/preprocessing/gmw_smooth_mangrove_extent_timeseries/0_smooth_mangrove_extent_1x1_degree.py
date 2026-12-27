@@ -31,7 +31,6 @@ from numba import jit
 import dask
 from dask.distributed import print
 import concurrent.futures
-from concurrent.futures import ThreadPoolExecutor
 
 # Project imports
 from src.utilities import constants_and_names as cn, log_utilities as lu, universal_utilities as uu, numba_utilities as nu, resize_cluster
@@ -201,7 +200,6 @@ def preprocess_and_upload_1x1_deg_smoothed_mangrove_data(bounds, download_dict_w
     # Stores the min, mean, and max chunks for inputs and outputs for the chunk
     chunk_stats = []
     logger_worker = lu.setup_logging_worker()
-    uu.rename_s3_task_file(stage, bounds, "preprocessing_", is_final, logger_worker)
 
     bounds_str = uu.boundstr(bounds)  # String form of chunk bounds
     tile_id = uu.xy_to_tile_id(bounds[0], bounds[3])  # tile_id in YYN/S_XXXE/W
@@ -264,9 +262,6 @@ def preprocess_and_upload_1x1_deg_smoothed_mangrove_data(bounds, download_dict_w
 
         return_message = f"No mangrove extent in chunk {bounds_str} in {tile_id}. Skipped chunk smoothing step: {uu.timestr()}"
 
-        # Removes task tracking file from S3 once task is finished
-        uu.delete_s3_task_file(stage, bounds, is_final, logger_worker)
-
         return return_message, chunk_stats  # Return both the success message and the statistics
 
     # Proceed with the rest of the script if there is mangrove extent in any of the years
@@ -323,7 +318,6 @@ def preprocess_and_upload_1x1_deg_smoothed_mangrove_data(bounds, download_dict_w
         ### Part 5: Creates smoothed mangrove extent rasters
 
         lu.print_and_log(f"Creating smoothed mangrove data in {bounds_str} in {tile_id}: {uu.timestr()}", False, logger_worker) # Prints during full runs
-        uu.rename_s3_task_file(stage, bounds, "calculating_", is_final, logger_worker)
 
         # Create smoothed mangrove data
         out_dict_uint8 = smooth_mangrove_data(typed_dict_uint8)
@@ -364,8 +358,6 @@ def preprocess_and_upload_1x1_deg_smoothed_mangrove_data(bounds, download_dict_w
 
         ### Part 9: Saves numpy arrays as rasters and uploads to s3
 
-        uu.rename_s3_task_file(stage, bounds, "uploading_", is_final, logger_worker)
-
         # Only saves arrays to geotifs and uploads them to s3 if enabled
         if not no_upload:
 
@@ -384,17 +376,8 @@ def preprocess_and_upload_1x1_deg_smoothed_mangrove_data(bounds, download_dict_w
                 # Dictionary with metadata for each array
                 out_dict_all_dtypes[key] = [value, data_type, out_pattern, year_range, s3_path_without_bucket]
 
-            # Converts output numpy arrays to local rasters and puts them in a list of files to upload in parallel
-            upload_tasks = uu.save_and_upload_small_raster_set(bounds, chunk_length_pixels, tile_id, bounds_str, out_dict_all_dtypes, is_final, logger_worker, out_no_data_val)
+            uu.save_and_upload_small_raster_set(bounds, chunk_length_pixels, tile_id, bounds_str, out_dict_all_dtypes, is_final, logger_worker, out_no_data_val, max_workers=15)
 
-            # Only prints if not a final run
-            lu.print_and_log(f"Upload tasks created for {bounds_str} in {tile_id}. Uploading now: {uu.timestr()}", is_final, logger_worker)
-
-            # Executes uploads in parallel
-            with ThreadPoolExecutor(max_workers=5) as executor:
-                executor.map(lambda args: uu.upload_raster_to_s3(*args), upload_tasks)
-
-            # Only prints if not a final run
             lu.print_and_log(f"Uploads completed for {bounds_str} in {tile_id}: {uu.timestr()}", is_final, logger_worker)
 
         # Clears memory of unneeded arrays
@@ -402,10 +385,6 @@ def preprocess_and_upload_1x1_deg_smoothed_mangrove_data(bounds, download_dict_w
         gc.collect()
 
         return_message = f"Success creating smoothed mangrove extent raster for {bounds_str}: {uu.timestr()}"
-
-        # Removes task tracking file from S3 once task is successful
-        uu.delete_s3_task_file(stage, bounds, is_final, logger_worker)
-
         return return_message, chunk_stats  # Return both the success message and the statistics
 
 
@@ -476,10 +455,6 @@ def main(cluster_name, run_local=False, no_stats=False, no_log=False, no_upload=
     area_dict_with_data_types = uu.add_file_type_to_dict(first_area_tiles)
     #print(f"download_dict_with_data_types: {download_dict_with_data_types}")
     #print(f"area_dict_with_data_types: {area_dict_with_data_types}")
-
-    # Makes a txt for each task in the list. These are deleted as tasks are completed.
-    main_logger.info("Creating task txts in s3...")
-    uu.create_s3_task_files(stage, chunk_list)
 
 
     ### Step 2: Create 1x1 degree outputs

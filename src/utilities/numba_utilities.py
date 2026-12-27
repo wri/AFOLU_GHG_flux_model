@@ -15,6 +15,7 @@ def accrete_node(combined, new_digit):
     combined = combined * 10 + new_digit
     return combined
 
+
 # Makes all output states the same number of digits (currently 7) by padding 0s to the right
 @jit(nopython=True)
 def pad_to_8_digits(state_out, max_digits_state_out):
@@ -25,6 +26,7 @@ def pad_to_8_digits(state_out, max_digits_state_out):
         state_out = state_out * (10 ** pad_zeros)
 
     return np.uint32(state_out)
+
 
 # Calculates a backup continent-ecozone value or climate zone value in case pixels don't have one.
 # There are many ways that are more efficient or at least succinct to calculate the mode of an array in Python,
@@ -169,22 +171,7 @@ def classify_GLAD_composite(LC):
 # I have no idea if checking if pixels have ever not been forest is faster or slower at the pixel level
 # than at the numpy array level, but the array-level operation isn't even an option.
 @jit(nopython=True)
-def check_most_recent_year_not_tall_veg(LC_curr, LC_prev, most_recent_year_not_forest, interval_end_year):
-
-    # For the first interval, the land cover in 2000 has to be checked for tall vegetation as well
-    if interval_end_year == (cn.first_model_year_5_years + cn.five_year_interval_duration):
-
-        # Criteria for excluding tall vegetation land cover
-        not_tall_veg_condition = (
-                (LC_prev < cn.tall_veg_dry_min_code) |
-                ((LC_prev > cn.tall_veg_dry_max_code) & (LC_prev < cn.tall_veg_wet_min_code))
-                | (LC_prev > cn.tall_veg_wet_max_code)
-        )
-
-        # Sets cell to the model start year wherever land cover is not tall vegetation
-        if not_tall_veg_condition == 1:
-            most_recent_year_not_forest = cn.first_model_year_5_years
-
+def check_most_recent_year_not_tall_veg(LC_curr, most_recent_year_not_forest, interval_end_year):
 
     # Checks the current end of interval land cover
     # Criteria for excluding tall vegetation land cover
@@ -371,6 +358,7 @@ def calc_primary_forest_RF(continent_ecozone_cell, primary_forest_RF_array):
         primary_forest_RF = np.mean(primary_forest_RF_array[:, 1]) # Uses average of all primary forest RFs
 
     return primary_forest_RF
+
 
 # Returns the aboveground biomass accumulation rate (Mg biomass/ha/yr) for mangroves based on the continent-ecozone combination
 # Converts it to a removal factor (Mg AGC/ha/yr) by multiplying it by the carbon fraction for mangrove forests.
@@ -648,7 +636,7 @@ def calc_Cf_forest(climate_domain_cell, drivers_cell, ifl_primary_cell, model_ty
                 Cf_forest = (0.36-0.13)  # Row "All primary tropical forest"
             else:  # Tropical/subtropical, not primary forest
                 Cf_forest = (0.55-0.06)  # Row "All secondary tropical forest"
-        elif climate_domain_cell == 2:  # Temperate
+        elif climate_domain_cell == 3:  # Temperate
             if drivers_cell in driver_group_1:  # Temperate, driver group 1
                 Cf_forest = (0.51-0.12)  # Row "Felled and burned (land-clearing fire)" temperate forest (- st dev from "Post logging slash burn")
             elif drivers_cell in driver_group_2:  # Temperate, driver group 2
@@ -657,7 +645,7 @@ def calc_Cf_forest(climate_domain_cell, drivers_cell, ifl_primary_cell, model_ty
                 Cf_forest = (0.45-0.16)  # Row "all other temperate forest"
             else:  # Temperate, no driver assigned
                 Cf_forest = (0.45-0.16)
-        elif climate_domain_cell == 3:  # Boreal
+        elif climate_domain_cell == 2:  # Boreal
             if drivers_cell in driver_group_1:  # Boreal, driver group 1
                 Cf_forest = (0.59-0.17)  # Row "Land clearing fire" boreal forest (- st dev from "All boreal forest")
             elif drivers_cell in driver_group_2:  # Boreal, driver group 2
@@ -675,13 +663,14 @@ def calc_Cf_forest(climate_domain_cell, drivers_cell, ifl_primary_cell, model_ty
                 Cf_forest = (0.34-0.17)  # Row "All boreal forest"
             else:  # Outside ecozone bounds, no driver assigned
                 Cf_forest = (0.34-0.17)  # Row "All boreal forest"
+
     elif model_type == cn.high_EF:  # value+stdev for same row unless otherwise noted
         if climate_domain_cell == 1:  # Tropical/subtropical
             if ifl_primary_cell:  # Tropical/subtropical, primary forest
                 Cf_forest = (0.36+0.13)  # Row "All primary tropical forest"
             else:  # Tropical/subtropical, not primary forest
                 Cf_forest = (0.55+0.06)  # Row "All secondary tropical forest"
-        elif climate_domain_cell == 2:   # Temperate
+        elif climate_domain_cell == 3:   # Temperate
             if drivers_cell in driver_group_1:  # Temperate, driver group 1
                 Cf_forest = (0.51+0.12)     # Row "Felled and burned (land-clearing fire)" temperate forest (+ st dev from "Post logging slash burn")
             elif drivers_cell in driver_group_2:  # Temperate, driver group 2
@@ -690,7 +679,7 @@ def calc_Cf_forest(climate_domain_cell, drivers_cell, ifl_primary_cell, model_ty
                 Cf_forest = (0.45+0.16)     # Row "all other temperate forest"
             else:  # Temperate, no driver assigned
                 Cf_forest = (0.45+0.16)
-        elif climate_domain_cell == 3:  # Boreal
+        elif climate_domain_cell == 2:  # Boreal
             if drivers_cell in driver_group_1:  # Boreal, driver group 1
                 Cf_forest = (0.59+0.17)     # Row "Land clearing fire" boreal forest (+ st dev from "All boreal forest")
             elif drivers_cell in driver_group_2:  # Boreal, driver group 2
@@ -708,13 +697,14 @@ def calc_Cf_forest(climate_domain_cell, drivers_cell, ifl_primary_cell, model_ty
                 Cf_forest = (0.34+0.17)     # Row "All boreal forest"
             else:  # Outside ecozone bounds, no driver assigned
                 Cf_forest = (0.34+0.17)     # Row "All boreal forest"
+
     else:    # standard model and any that doesn't change the emission factors
         if climate_domain_cell == 1:  # Tropical/subtropical
             if ifl_primary_cell:  # Tropical/subtropical, primary forest
                 Cf_forest = 0.36  # Row "All primary tropical forest"
             else:  # Tropical/subtropical, not primary forest
                 Cf_forest = 0.55  # Row "All secondary tropical forest"
-        elif climate_domain_cell == 2:   # Temperate
+        elif climate_domain_cell == 3:   # Temperate
             if drivers_cell in driver_group_1:  # Temperate, driver group 1
                 Cf_forest = 0.51     # Row "Felled and burned (land-clearing fire)" temperate forest
             elif drivers_cell in driver_group_2:  # Temperate, driver group 2
@@ -723,7 +713,7 @@ def calc_Cf_forest(climate_domain_cell, drivers_cell, ifl_primary_cell, model_ty
                 Cf_forest = 0.45     # Row "all other temperate forest"
             else:  # Temperate, no driver assigned
                 Cf_forest = 0.45
-        elif climate_domain_cell == 3:  # Boreal
+        elif climate_domain_cell == 2:  # Boreal
             if drivers_cell in driver_group_1:  # Boreal, driver group 1
                 Cf_forest = 0.59     # Row "Land clearing fire" boreal forest
             elif drivers_cell in driver_group_2:  # Boreal, driver group 2
@@ -755,7 +745,7 @@ def calc_Gef_forest(climate_domain_cell, model_type):
             Gef_CO2_forest = (1580.0-90)   # Row "tropical forest"
             Gef_CH4_forest = (6.8-2.0)      # Row "tropical forest"
             Gef_N2O_forest = (0.2-0.04)      # Row "tropical forest". st dev is my best professional judgement
-        elif climate_domain_cell == 2 or climate_domain_cell == 3:   # Temperate/boreal
+        elif climate_domain_cell == 2 or climate_domain_cell == 3:   # Boreal/temperate
             Gef_CO2_forest = (1569.0-131)   # Row "extra-tropical forest"
             Gef_CH4_forest = (4.7-1.9)      # Row "extra-tropical forest"
             Gef_N2O_forest = (0.26-0.07)     # Row "extra-tropical forest"
@@ -763,12 +753,13 @@ def calc_Gef_forest(climate_domain_cell, model_type):
             Gef_CO2_forest = (1569.0-131)   # Row "extra-tropical forest"
             Gef_CH4_forest = (4.7-1.9)      # Row "extra-tropical forest"
             Gef_N2O_forest = (0.26-0.07)     # Row "extra-tropical forest"
+
     elif model_type == cn.high_EF:  # value+stdev for same row unless otherwise noted
         if climate_domain_cell == 1:  # Tropical/subtropical
             Gef_CO2_forest = (1580.0+90)   # Row "tropical forest"
             Gef_CH4_forest = (6.8+2.0)      # Row "tropical forest"
             Gef_N2O_forest = (0.2+0.04)      # Row "tropical forest". st dev is my best professional judgement
-        elif climate_domain_cell == 2 or climate_domain_cell == 3:   # Temperate/boreal
+        elif climate_domain_cell == 2 or climate_domain_cell == 3:   # Boreal/temperate
             Gef_CO2_forest = (1569.0+131)   # Row "extra-tropical forest"
             Gef_CH4_forest = (4.7+1.9)      # Row "extra-tropical forest"
             Gef_N2O_forest = (0.26+0.07)     # Row "extra-tropical forest"
@@ -781,7 +772,7 @@ def calc_Gef_forest(climate_domain_cell, model_type):
             Gef_CO2_forest = 1580.0   # Row "tropical forest"
             Gef_CH4_forest = 6.8      # Row "tropical forest"
             Gef_N2O_forest = 0.2      # Row "tropical forest"
-        elif climate_domain_cell == 2 or climate_domain_cell == 3:   # Temperate/boreal
+        elif climate_domain_cell == 2 or climate_domain_cell == 3:   # Boreal/temperate
             Gef_CO2_forest = 1569.0   # Row "extra-tropical forest"
             Gef_CH4_forest = 4.7      # Row "extra-tropical forest"
             Gef_N2O_forest = 0.26     # Row "extra-tropical forest"
@@ -814,20 +805,14 @@ def non_CO2_fire_equations(carbon_in, Cf, Gef_ch4, Gef_n2o):
 
 # Gross fluxes and ending carbon stocks for non-tree converted to tree.
 # Carbon pool fluxes and densities are input and output as Mg C/ha(/interval) rather than Mg CO2 for arithmetic simplicity.
-# Applies to 5-year intervals and annual intervals. Only difference is the gain_year_count.
 @jit(nopython=True)
-def calc_NT_T(interval_length, agc_rf, bgc_rf, c_dens_in, deadwood_c_ratio, litter_c_ratio):
+def calc_NT_T(agc_rf, bgc_rf, c_dens_in, deadwood_c_ratio, litter_c_ratio):
 
     # Retrieves the starting densities for each carbon pool from the input array (Mg C/ha)
     agc_dens_in, bgc_dens_in, deadwood_c_dens_in, litter_c_dens_in = unpack_starting_carbon_densities(c_dens_in)
 
-    # Step 1: Calculates the number of years of carbon gain (years)
-    if interval_length == 5:
-        gain_year_count = cn.NT_T_gain_year_count_default
-    elif interval_length == 1:
-        gain_year_count = 1
-    else:
-        raise ValueError("interval_length not valid: must be 1 or 5")
+    # Step 1: Assigns the number of years of carbon gain (years)
+    gain_year_count = cn.veg_modeL_increment
 
     # Step 2: Calculates gross removals by carbon pools (Mg C/ha/interval). Gross removals are negative.
     agc_gross_removals_out = float((agc_rf * gain_year_count) * -1)  #float() necessary for Numba typing
@@ -835,36 +820,27 @@ def calc_NT_T(interval_length, agc_rf, bgc_rf, c_dens_in, deadwood_c_ratio, litt
     deadwood_c_gross_removals_out = agc_gross_removals_out * deadwood_c_ratio
     litter_c_gross_removals_out = agc_gross_removals_out * litter_c_ratio
 
-    # Step 3: Calculates gross emissions by carbon pools (Mg C/ha/interval). Gross emissions are positive.
-    # There are no gross emissions in NT->T pixels, so C pool emissions set to 0.
-    # Included here just for completeness.
-    agc_gross_emis_out = 0
-    bgc_gross_emis_out = 0
-    deadwood_c_gross_emis_out = 0
-    litter_c_gross_emis_out = 0
-
-    # Step 4: Calculates ending carbon densities by carbon pool (Mg C/ha)
+    # Step 3: Calculates ending carbon densities by carbon pool (Mg C/ha)
     agc_dens_out = agc_dens_in - agc_gross_removals_out
     bgc_dens_out = bgc_dens_in - bgc_gross_removals_out
     deadwood_c_dens_out = deadwood_c_dens_in - deadwood_c_gross_removals_out
     litter_c_dens_out = litter_c_dens_in - litter_c_gross_removals_out
 
-    # Step 5: Prepares outputs
+    # Step 4: Prepares outputs
     # Consolidates all gross fluxes from all carbon pools into arrays to reduce the number of arguments returned to the decision tree
     # Must specify float32 because numba is quite particular about datatypes
     c_gross_removals_out = np.array([agc_gross_removals_out, bgc_gross_removals_out, deadwood_c_gross_removals_out, litter_c_gross_removals_out]).astype('float32')  # Mg C/ha/interval
-    c_gross_emissions_out = np.array([agc_gross_emis_out, bgc_gross_emis_out, deadwood_c_gross_emis_out, litter_c_gross_emis_out]).astype('float32')  # Mg C/ha/interval
     c_dens_out = np.array([agc_dens_out, bgc_dens_out, deadwood_c_dens_out, litter_c_dens_out]).astype('float32')  # Mg C/ha
 
-    # Step 6: Increments the forest age (years).
+    # Step 5: Increments the forest age (years).
     # Forest age starts at 0 years by definition for NT->T.
     forest_age = 0 + gain_year_count
 
-    return c_gross_emissions_out, c_gross_removals_out, c_dens_out, gain_year_count, forest_age
+    return c_gross_removals_out, c_dens_out, gain_year_count, forest_age
+
 
 # Gross fluxes and ending carbon stocks for mangrove gain or mangrove remaining mangrove without loss in interval.
 # Carbon pool fluxes and densities are input and output as Mg C/ha(/interval) rather than Mg CO2 for arithmetic simplicity.
-# Applies to 5-year and annual intervals. Only difference is gain_year_count.
 # Applies to mangrove gain and maintenance. Differences are handled by these input arguments: forest_age_start and c_dens_in.
 @jit(nopython=True)
 def calc_mang(forest_age_start, first_mang_gain_year, first_mang_loss_year, interval_end_year,
@@ -917,8 +893,7 @@ def calc_mang(forest_age_start, first_mang_gain_year, first_mang_loss_year, inte
 
 # Gross fluxes and ending carbon stocks for intervals with temporary or permanent mangrove loss.
 # Carbon pool fluxes and densities are input and output as Mg C/ha(/interval) rather than Mg CO2 for arithmetic simplicity.
-# Applies to 5-year intervals and annual intervals.
-# Annual model has no gain in the year of mangrove loss.
+# Model has no gain in the year of mangrove loss.
     # gain_year_count_pre_loss = 0 when there is mangrove loss
     # gain_year_count_post_loss = 1 when there is no mangrove loss
 @jit(nopython=True)
@@ -942,8 +917,7 @@ def calc_mang_loss(interval_length, first_mang_gain_year, first_mang_loss_year, 
         deadwood_c_ratio_pre_loss = 0.0
         litter_c_ratio_pre_loss = 0.0
 
-    # Step 2: Calculates pre-loss gross removals by carbon pools (Mg C/ha/interval) for 5-year and annual intervals. Gross removals are negative.
-    # Works for 5-year and annual intervals alike.
+    # Step 2: Calculates pre-loss gross removals by carbon pools (Mg C/ha/interval) . Gross removals are negative.
     agc_gross_removals_out = float((RF_AGC * gain_year_count_pre_loss) * -1)  # float() necessary for Numba typing
     bgc_gross_removals_out = float((RF_BGC * gain_year_count_pre_loss) * -1)  # float() necessary for Numba typing
     deadwood_c_gross_removals_out = agc_gross_removals_out * deadwood_c_ratio_pre_loss
@@ -953,28 +927,13 @@ def calc_mang_loss(interval_length, first_mang_gain_year, first_mang_loss_year, 
     c_gross_removals_out = np.array([agc_gross_removals_out, bgc_gross_removals_out, deadwood_c_gross_removals_out, litter_c_gross_removals_out]).astype('float32')
 
     # Step 4: Calculates carbon densities at the year of loss by carbon pool (Mg C/ha). This is not output from the model.
-    # For 5-year intervals, C pools pre-loss differ from input carbon pools.
-    # For annual intervals, C pools pre-loss are the same as input carbon pools because there is no gain before loss.
-    if interval_length == 5:
-        agc_pre_loss = agc_dens_in - agc_gross_removals_out
-        bgc_pre_loss = bgc_dens_in - bgc_gross_removals_out
-        deadwood_c_pre_loss = deadwood_c_dens_in - deadwood_c_gross_removals_out
-        litter_c_pre_loss = litter_c_dens_in - litter_c_gross_removals_out
+    # C pools pre-loss are the same as input carbon pools because there is no gain before loss.
+    agc_pre_loss = agc_dens_in
+    bgc_pre_loss = bgc_dens_in
+    deadwood_c_pre_loss = deadwood_c_dens_in
+    litter_c_pre_loss = litter_c_dens_in
+    c_pre_loss = np.array(c_dens_in).astype('float32')
 
-        # Pre-loss carbon densities as an array, used as input for loss emissions and post-loss removals (if applicable)
-        c_pre_loss = np.array([agc_pre_loss, bgc_pre_loss, deadwood_c_pre_loss, litter_c_pre_loss]).astype('float32')
-
-    # Assigning interval start C pools to pre-loss C pools rather than calculating them like in the 5-year interval
-    # branch reduces the number of calculations and is more explicit
-    elif interval_length == 1:
-        agc_pre_loss = agc_dens_in
-        bgc_pre_loss = bgc_dens_in
-        deadwood_c_pre_loss = deadwood_c_dens_in
-        litter_c_pre_loss = litter_c_dens_in
-        c_pre_loss = np.array(c_dens_in).astype('float32')
-
-    else:
-        raise ValueError("interval_length not valid: must be 1 or 5")
 
     # Step 5: Calculates emissions for each C pool (Mg C/ha/interval) for stand replacing mangrove loss.
     # Does not consider fire or partial loss (i.e. "disturbance") of mangroves
@@ -992,17 +951,8 @@ def calc_mang_loss(interval_length, first_mang_gain_year, first_mang_loss_year, 
     # Gross emissions as an array
     c_gross_emissions_out = np.array([agc_gross_emis_out, bgc_gross_emis_out, deadwood_c_gross_emis_out, litter_c_gross_emis_out]).astype('float32')
 
-    # Step 6: Updates gross removals to include post-loss gross removals, if applicable (Mg C/ha/interval).
-    # gain_year_count_post_loss is the number of years between the loss and the end of the interval.
-    # This uses the same RFs before and after the loss.
-    # Only applies to 5-year interval data.
-    if (loss_year > 0) and (interval_length == 5):
-        post_loss_RF = np.array([RF_AGC, RF_BGC, RF_AGC * deadwood_c_ratio, RF_AGC * litter_c_ratio]).astype('float32')
-        post_loss_gross_removals = gain_year_count_post_loss * post_loss_RF
 
-        c_gross_removals_out = c_gross_removals_out - post_loss_gross_removals
-
-    # Step 7: Calculates ending carbon densities by carbon pool.
+    # Step 6: Calculates ending carbon densities by carbon pool.
     # Starts with carbon density in (list converted to np array), adds gross removals (subtracts negative value), subtracts emissions.
     # Ending carbon pools are not affected by non-CO2 emissions in the next step.
     c_dens_out = np.array(c_dens_in).astype('float32') - c_gross_removals_out - c_gross_emissions_out
@@ -1016,14 +966,10 @@ def calc_mang_loss(interval_length, first_mang_gain_year, first_mang_loss_year, 
 # Gross fluxes and ending carbon stocks for trees converted to non-trees with and without fire.
 # Non-CO2 gas emissions are only calculated if fire was detected during the interval.
 # CO2 emissions are calculated differently depending on if fire was detected during the interval and if a Gef_CO2 is supplied.
-# Carbon pool fluxes and densities are input and output as Mg C/ha(/interval) rather than Mg CO2 for arithmetic simplicity.
-# Applies to 5-year intervals and annual intervals. Main difference is that the calculation of gain before loss
-# only applies to the former.
+# Carbon pool fluxes and densities are input and output as Mg C/ha(/year) rather than Mg CO2 for arithmetic simplicity.
 @jit(nopython=True)
-def calc_T_NT(node, interval_length, burned_in_curr_interval, RF_AGC_in, RF_BGC_in, c_pools_fire_CO2, c_pools_fire_non_CO2, c_pools_no_fire,
-              forest_dist_last, interval_end_year, c_dens_in,
-              post_dist_regrowth, most_recent_year_not_tall_veg, Cf_forest, Gef_ch4, Gef_n2o,
-              deadwood_c_ratio, litter_c_ratio):
+def calc_T_NT(node, burned_in_curr_interval, c_pools_EF_fire_CO2, c_pools_EF_fire_non_CO2, c_pools_EF_no_fire,
+              c_dens_in, RF_post_dist, Cf_forest, Gef_ch4, Gef_n2o):
 
     # Retrieves the starting densities for each carbon pool from the input array (Mg C/ha)
     agc_dens_in, bgc_dens_in, deadwood_c_dens_in, litter_c_dens_in = unpack_starting_carbon_densities(c_dens_in)
@@ -1032,154 +978,55 @@ def calc_T_NT(node, interval_length, burned_in_curr_interval, RF_AGC_in, RF_BGC_
     # For T->NT, emission factors are binary (1 means full emissions, 0 means no emissions).
     # Carbon pools that are emitted as CO2 if fire was detected.
     if burned_in_curr_interval:
-        agc_ef_CO2, bgc_ef_CO2, deadwood_c_ef_CO2, litter_c_ef_CO2 = unpack_emission_factors(c_pools_fire_CO2)
+        agc_ef_CO2, bgc_ef_CO2, deadwood_c_ef_CO2, litter_c_ef_CO2 = unpack_emission_factors(c_pools_EF_fire_CO2)
     else:
         # Carbon pools that are emitted as CO2 if fire was not detected.
-        agc_ef_CO2, bgc_ef_CO2, deadwood_c_ef_CO2, litter_c_ef_CO2 = unpack_emission_factors(c_pools_no_fire)
+        agc_ef_CO2, bgc_ef_CO2, deadwood_c_ef_CO2, litter_c_ef_CO2 = unpack_emission_factors(c_pools_EF_no_fire)
 
 
-    # Step 1: Calculates the number of years of carbon gain before loss occurred (years).
-    # Annual model has no gain before loss, so gain_year_count = 0.
-    if interval_length == 5:
-        if forest_dist_last > 0:
-            # If a forest disturbance was detected, the gain_year_count are the number of years until detection of the last disturbance.
-            # There is no growth in the year of disturbance or the years after.
-            # The - 1 at the excludes the disturbance year from the gain_year_count since we decided there are no removals in the disturbance year.
-            # For example, if the time interval is 2010-2015 and the disturbance is detected in 2013 (t-2),
-            # there should be 2 years of growth (years t-4 and t-3, 2011 and 2012).
-            # This table illustrates each case for the example interval of 2010-2015.
-            # 0 years         11               - ((2015              - 2000)                - 5) - 1   (year t-4)
-            # 1 years         12               - ((2015              - 2000)                - 5) - 1   (year t-3)
-            # 2 years         13               - ((2015              - 2000)                - 5) - 1   (year t-2)
-            # 3 years         14               - ((2015              - 2000)                - 5) - 1   (year t-1)
-            # 4 years         15               - ((2015              - 2000)                - 5) - 1   (year t)
-            gain_year_count = forest_dist_last - ((interval_end_year - cn.first_model_year_5_years) - cn.five_year_interval_duration) - 1
-        else:
-            # If a forest disturbance was not detected, the disturbance is assumed to occur in the middle of the interval
-            # (year t-2), with removals until then (years t-4 and t-3). There are no removals in the year of assumed
-            # disturbance or the years after.
-            gain_year_count = math.floor(cn.five_year_interval_duration / 2)
-
-    elif interval_length == 1:
-        gain_year_count = 0
-
-    else:
-        raise ValueError("interval_length not valid: must be 1 or 5")
-
-
-    # Step 2: Assigns deadwood C and litter C ratios for removal factors, if relevant (unitless).
-    # Deadwood and litter C removals only occur in pixels that were not tall vegetation at some point (natural forest only).
-    # Thus, we need to check whether the pixel was ever not tall vegetation at some point during the model before the end of this interval.
-    # If conditions aren't met, the deadwood and litter ratios are set to 0 (no removals).
-    # For simplicity, there are no deadwood or litter removals in loss intervals.
-    # These reatios aren't used for annual intervals (just used to calculate gain before loss) but not limiting it to just 5-year intervals
-    # because it's not much computation.
-    if (most_recent_year_not_tall_veg == 0) or (most_recent_year_not_tall_veg == interval_end_year):
-        deadwood_c_ratio = 0.0
-        litter_c_ratio = 0.0
-
-
-    # Step 3: Calculates pre-disturbance gross removals by carbon pools (Mg C/ha/interval). Gross removals are negative.
-    # This should only have a non-0 value for 5-year intervals; it should be 0 for annual intervals.
-    if interval_length == 5:
-
-        # Assigns the pre-disturbance RFs to the output RFs for the interval.
-        # This way, the pre-disturbance RFs are reported for this 5-year interval.
-        RF_AGC_out = RF_AGC_in
-        RF_BGC_out = RF_BGC_in
-
-        agc_gross_removals_out = float((RF_AGC_in * gain_year_count) * -1)   # float() necessary for Numba typing
-        bgc_gross_removals_out = float((RF_BGC_in * gain_year_count) * -1)   # float() necessary for Numba typing
-        deadwood_c_gross_removals_out= agc_gross_removals_out * deadwood_c_ratio
-        litter_c_gross_removals_out= agc_gross_removals_out * litter_c_ratio
-
-        # Consolidates outputs into array to reduce the number of arguments returned to the decision tree.
-        # Must specify float32 because numba is quite particular about datatypes.
-        c_gross_removals_out = np.array([agc_gross_removals_out, bgc_gross_removals_out, deadwood_c_gross_removals_out, litter_c_gross_removals_out]).astype('float32')
-
-    # Assigns pre-disturbance RFs and gross removals 0 for consistency between 5-year and annual intervals
-    elif interval_length == 1:
-
-        # Because there are no removals during a 1-year interval in which there is tree loss, RFs are reassigned to 0.
-        # This way, no RFs are reported for this 1-year interval.
-        RF_AGC_out = 0
-        RF_BGC_out = 0
-
-        # Assigns 0 to gross removals for annual intervals because no removals in the year of loss.
-        agc_gross_removals_out = 0
-        bgc_gross_removals_out = 0
-        deadwood_c_gross_removals_out = 0
-        litter_c_gross_removals_out = 0
-        c_gross_removals_out = np.array([agc_gross_removals_out, bgc_gross_removals_out, deadwood_c_gross_removals_out, litter_c_gross_removals_out]).astype('float32')
-
-    else:
-        raise ValueError("interval_length not valid: must be 1 or 5")
-
-
-    # Step 4: Calculates carbon densities at the year of loss by carbon pool (Mg C/ha). This is not output from the model.
-    # For 5-year intervals, C pools pre-disturbance can differ from input carbon pools because there can be gain before loss.
-    # For annual intervals, C pools pre-disturbance are the same as input carbon pools because there is no gain before loss.
-    if interval_length == 5:
-        agc_pre_disturb = agc_dens_in - agc_gross_removals_out  # Gross removals is negative, so this adds carbon
-        bgc_pre_disturb = bgc_dens_in - bgc_gross_removals_out
-        deadwood_c_pre_disturb = deadwood_c_dens_in - deadwood_c_gross_removals_out
-        litter_c_pre_disturb = litter_c_dens_in - litter_c_gross_removals_out
-
-        # Pre-disturbance carbon densities as an array, used as input for non-CO2 fire emissions and post-disturbance removals (if applicable)
-        c_pre_disturb = np.array([agc_pre_disturb, bgc_pre_disturb, deadwood_c_pre_disturb, litter_c_pre_disturb]).astype('float32')
-
-    elif interval_length == 1:
-        agc_pre_disturb = agc_dens_in
-        bgc_pre_disturb = bgc_dens_in
-        deadwood_c_pre_disturb = deadwood_c_dens_in
-        litter_c_pre_disturb = litter_c_dens_in
-        c_pre_disturb = np.array(c_dens_in).astype('float32')
-
-    else:
-        raise ValueError("interval_length not valid: must be 1 or 5")
-
-
-    # Step 5: Calculates CO2 gross emissions by carbon pools (Mg C/ha/interval). Gross emissions are positive.
+    # Step 1: Calculates CO2 gross emissions by carbon pools (Mg C/ha/interval). Gross emissions are positive.
     # Which pools are emitted is controlled by the ef_CO2 flags.
-    agc_gross_emis_out = agc_pre_disturb * agc_ef_CO2
-    bgc_gross_emis_out = bgc_pre_disturb * bgc_ef_CO2
-    deadwood_c_gross_emis_out = deadwood_c_pre_disturb * deadwood_c_ef_CO2
-    litter_c_gross_emis_out = litter_c_pre_disturb * litter_c_ef_CO2
+    agc_gross_emis_out = agc_dens_in * agc_ef_CO2
+    bgc_gross_emis_out = bgc_dens_in * bgc_ef_CO2
+    deadwood_c_gross_emis_out = deadwood_c_dens_in * deadwood_c_ef_CO2
+    litter_c_gross_emis_out = litter_c_dens_in * litter_c_ef_CO2
 
     # Consolidates outputs into array to reduce the number of arguments returned to the decision tree.
     c_gross_emissions_out = np.array([agc_gross_emis_out, bgc_gross_emis_out, deadwood_c_gross_emis_out, litter_c_gross_emis_out]).astype('float32')
 
 
-    # Step 6: Updates gross removals to include one-time post-disturbance regrowth,
+    # Step 2: Updates gross removals to include one-time post-disturbance regrowth (new LC is cropland or short veg),
     # if applicable (short veg and cropland) (Mg C/ha/interval).
-    # Regrowth of short veg and cropland is a one-time value, not annual, so no multiplication by gain year count.
-    # Post-disturbance regrowth can occur for 5-year and annual intervals because either can have an ending land cover
-    # with aboveground carbon.
-    if post_dist_regrowth[0] > 0:
-        c_gross_removals_out = c_gross_removals_out - post_dist_regrowth
+    # Regrowth of short veg and cropland is a one-time value.
+    # If no post-loss removals, then removal factors and gross removals are given NoData values
+    # because the default assumption for a loss pixel is no removals/RF (and thus NoData).
+    if RF_post_dist[0] > 0:
+        RF_AGC_out = RF_post_dist[0]
+        c_gross_removals_out = RF_post_dist * -1
 
-        RF_AGC_out = post_dist_regrowth[0]
-        RF_BGC_out = post_dist_regrowth[1]
+    else:
+        RF_AGC_out = np.nan
+        c_gross_removals_out = np.array([np.nan, np.nan, np.nan, np.nan]).astype('float32')
 
 
-    # Step 7: Calculates ending carbon densities by carbon pool (Mg C/ha).
+    # Step 3: Calculates ending carbon densities by carbon pool (Mg C/ha).
     # Starts with carbon density in (list converted to np array), adds gross removals (subtracts negative value), subtracts emissions (positive value).
     # Ending carbon pools are not affected by non-CO2 emissions in the next step.
-    c_dens_out = np.array(c_dens_in).astype('float32') - c_gross_removals_out - c_gross_emissions_out
+    c_dens_out = np.array(c_dens_in).astype('float32') - c_gross_emissions_out
+    # Only adjusts for removals if removals exist.
+    # Adding NaN removals to c_dens_out would convert c_dens_out to NoData as well, which we don't want.
+    if RF_post_dist[0] > 0:
+        c_dens_out = c_dens_out - c_gross_removals_out
 
 
-    # Step 8: Calculates non-CO2 emissions (if relevant) (Mg CO2e/ha/interval)
-    # Default non-CO2 emissions values
-    ch4_flux_out = 0
-    n2o_flux_out = 0
-
+    # Step 4: Calculates non-CO2 emissions (if relevant) (Mg CO2e/ha/year)
     # Only assigns fire node code and calculates CH4 and N2O emissions if the pixel burned in the last interval
     if burned_in_curr_interval:
 
         state_out = accrete_node(node, cn.land_state_node_fire_value)
 
         # Selects just the carbon pools that have non-CO2 emissions from fire
-        c_pools_for_fire_non_CO2 = np.where(c_pools_fire_non_CO2 == 1, c_pre_disturb, 0)
+        c_pools_for_fire_non_CO2 = np.where(c_pools_EF_fire_non_CO2 == 1, np.array(c_dens_in).astype('float32'), 0)
 
         # Sums the C pools that have non-CO2 fire emissions. We don't track which C pools the CH4 and N2O emissions come from,
         # so the pools are combined.
@@ -1202,6 +1049,10 @@ def calc_T_NT(node, interval_length, burned_in_curr_interval, RF_AGC_in, RF_BGC_
     else:
 
         state_out = accrete_node(node, 2)
+
+        # Non-CO2 emissions get NoData if no fire
+        ch4_flux_out = np.nan
+        n2o_flux_out = np.nan
 
     non_co2_fluxes_out = np.array([ch4_flux_out, n2o_flux_out]).astype('float32')
 
@@ -1219,22 +1070,16 @@ def calc_T_NT(node, interval_length, burned_in_curr_interval, RF_AGC_in, RF_BGC_
     #     print("c_dens_out:", c_dens_out)
     #     os.quit()
 
-    # Step 9: Resets the forest age to 0 because there was a stand-replacing disturbance
-    forest_age_interval_end = 0
 
     return (state_out, c_gross_emissions_out, c_gross_removals_out, non_co2_fluxes_out, c_dens_out,
-            RF_AGC_out, RF_BGC_out, agc_ef_CO2, gain_year_count, forest_age_interval_end)
+            RF_AGC_out, agc_ef_CO2)
 
 
 # Gross fluxes and ending carbon stocks for trees remaining trees with non-stand-replacing disturbances.
 # Carbon pool fluxes and densities are input and output as Mg C/ha(/interval) rather than Mg CO2 for arithmetic simplicity.
-# Applies to 5-year intervals and annual intervals.
 @jit(nopython=True)
-def calc_T_T_non_stand_disturbs(node, interval_length, burned_in_curr_interval, RF_AGC_pre_dist_in, RF_BGC_pre_dist_in,
-                                c_pools_fire_CO2, c_pools_fire_non_CO2, c_pools_no_fire,
-                                forest_dist_last, interval_end_year, c_dens_in,
-                                RF_post_dist, most_recent_year_not_tall_veg, Cf_forest, Gef_co2, Gef_ch4, Gef_n2o,
-                                deadwood_c_ratio, litter_c_ratio):
+def calc_T_T_non_stand_disturbs(node, burned_in_curr_interval, c_pools_fire_CO2, c_pools_fire_non_CO2, c_pools_no_fire,
+                                c_dens_in, Cf_forest, Gef_co2, Gef_ch4, Gef_n2o):
 
     # Retrieves the starting densities for each carbon pool from the input array (Mg C/ha)
     agc_dens_in, bgc_dens_in, deadwood_c_dens_in, litter_c_dens_in = unpack_starting_carbon_densities(c_dens_in)
@@ -1247,110 +1092,7 @@ def calc_T_T_non_stand_disturbs(node, interval_length, burned_in_curr_interval, 
         agc_ef_CO2, bgc_ef_CO2, deadwood_c_ef_CO2, litter_c_ef_CO2 = unpack_emission_factors(c_pools_no_fire)
 
 
-    # Step 1: Calculates the number of years of carbon gain before the non-stand-replacing disturbance occurred (years).
-    # Annual model has no gain before disturbance (no gain in disturbance year),
-    # so in this function gain_year_count_pre_dist = 0 always.
-    if interval_length == 5:
-        if forest_dist_last > 0:
-            # If a forest disturbance was detected, the gain_year_count_pre_dist are the number of years until detection of the last disturbance.
-            # There is no growth in the year of disturbance or the years after.
-            # The - 1 at the excludes the disturbance year from the gain_year_count_pre_dist since we decided there are no removals in the disturbance year.
-            # For example, if the time interval is 2010-2015 and the disturbance is detected in 2013 (t-2),
-            # there should be 2 years of growth (years t-4 and t-3, 2011 and 2012).
-            # This table illustrates each case for the example interval of 2010-2015.
-            # 0 years         11               - ((2015              - 2000)                - 5) - 1   (year t-4)
-            # 1 years         12               - ((2015              - 2000)                - 5) - 1   (year t-3)
-            # 2 years         13               - ((2015              - 2000)                - 5) - 1   (year t-2)
-            # 3 years         14               - ((2015              - 2000)                - 5) - 1   (year t-1)
-            # 4 years         15               - ((2015              - 2000)                - 5) - 1   (year t)
-            gain_year_count_pre_dist = forest_dist_last - ((interval_end_year - cn.first_model_year_5_years) - cn.five_year_interval_duration) - 1
-        else:
-            # If a forest disturbance was not detected, the disturbance is assumed to occur in the middle of the interval
-            # (year t-2), with removals until then (years t-4 and t-3). There are no removals in the year of assumed
-            # disturbance or the years after.
-            gain_year_count_pre_dist = math.floor(cn.five_year_interval_duration / 2)
-
-    elif interval_length == 1:
-        gain_year_count_pre_dist = 0
-
-    else:
-        raise ValueError("interval_length not valid: must be 1 or 5")
-
-
-    # Step 2: Assigns deadwood C and litter C ratios for removal factors, if relevant (unitless).
-    # Deadwood and litter C removals only occur in pixels that were not tall vegetation at some point (natural forest only).
-    # Thus, we need to check whether the pixel was non-tall vegetation at some point during the model before the end of this interval.
-    # If conditions aren't met, the deadwood and litter ratios are set to 0 (no removals).
-    # This isn't used for annual intervals (just used to calculate gain before loss) but not limiting it to just 5-year intervals
-    # because it's not much computation.
-    if most_recent_year_not_tall_veg == 0 or most_recent_year_not_tall_veg == interval_end_year:
-        deadwood_c_ratio = 0.0
-        litter_c_ratio = 0.0
-
-
-    # Step 3: Calculates pre-disturbance gross removals by carbon pools (Mg C/ha/interval) for 5-year intervals. Gross removals are negative.
-    # This should only have a non-0 value for 5-year intervals; it should be 0 for annual intervals.
-    if interval_length == 5:
-
-        # Assigns the pre-disturbance RFs to the output RFs for the interval.
-        # This way, the pre-disturbance RFs are reported for this 5-year interval.
-        RF_AGC_pre_dist_out = RF_AGC_pre_dist_in
-        RF_BGC_pre_dist_out = RF_BGC_pre_dist_in
-
-        agc_gross_removals_out = float((RF_AGC_pre_dist_in * gain_year_count_pre_dist) * -1) #float() necessary for Numba typing
-        bgc_gross_removals_out = float((RF_BGC_pre_dist_in * gain_year_count_pre_dist) * -1) #float() necessary for Numba typing
-        deadwood_c_gross_removals_out= agc_gross_removals_out * deadwood_c_ratio
-        litter_c_gross_removals_out= agc_gross_removals_out * litter_c_ratio
-
-        # Consolidates outputs into array to reduce the number of arguments returned to the decision tree.
-        # Must specify float32 because numba is quite particular about datatypes.
-        c_gross_removals_out = np.array([agc_gross_removals_out, bgc_gross_removals_out, deadwood_c_gross_removals_out, litter_c_gross_removals_out]).astype('float32')
-
-    # Assigns pre-disturbance RFs and gross removals 0 for consistency between 5-year and annual intervals.
-    # There are no removals in the year of disturbance, so we know removals in a partially disturbed forest with annual intervals
-    # is always 0 and can skip the calculations in the 5-year interval branch to save some time.
-    elif interval_length == 1:
-
-        # Because there are no removals during a 1-year interval in which there is tree loss, RFs are reassigned to 0.
-        # This way, not RFs are reported for this 1-year interval.
-        RF_AGC_pre_dist_out = 0
-        RF_BGC_pre_dist_out = 0
-
-        # Assigns gross removals to 0 for annual intervals because no removals in the year of loss.
-        agc_gross_removals_out = 0
-        bgc_gross_removals_out = 0
-        deadwood_c_gross_removals_out = 0
-        litter_c_gross_removals_out = 0
-        c_gross_removals_out = np.array([agc_gross_removals_out, bgc_gross_removals_out, deadwood_c_gross_removals_out, litter_c_gross_removals_out]).astype('float32')
-
-    else:
-        raise ValueError("interval_length not valid: must be 1 or 5")
-
-
-    # Step 4: Calculates carbon densities at the year of disturbance by carbon pool (Mg C/ha). This is not output from the model.
-    # For 5-year intervals, C pools pre-disturbance differ from input carbon pools.
-    # For annual intervals, C pools pre-disturbance are the same as input carbon pools because there is no gain before loss.
-    if interval_length == 5:
-        agc_pre_disturb = agc_dens_in - agc_gross_removals_out
-        bgc_pre_disturb = bgc_dens_in - bgc_gross_removals_out
-        deadwood_c_pre_disturb = deadwood_c_dens_in - deadwood_c_gross_removals_out
-        litter_c_pre_disturb = litter_c_dens_in - litter_c_gross_removals_out
-
-        # Pre-disturbance carbon densities as an array, used as input for non-CO2 fire emissions and post-disturbance removals (if applicable)
-        c_pre_disturb = np.array([agc_pre_disturb, bgc_pre_disturb, deadwood_c_pre_disturb, litter_c_pre_disturb]).astype('float32')
-
-    elif interval_length == 1:
-        agc_pre_disturb = agc_dens_in
-        bgc_pre_disturb = bgc_dens_in
-        deadwood_c_pre_disturb = deadwood_c_dens_in
-        litter_c_pre_disturb = litter_c_dens_in
-        c_pre_disturb = np.array(c_dens_in).astype('float32')
-
-    else:
-        raise ValueError("interval_length not valid: must be 1 or 5")
-
-
-    # Step 5: Calculates CO2 gross emissions by carbon pools (Mg C/ha/interval). Gross emissions are positive.
+    # Step 2: Calculates CO2 gross emissions by carbon pools (Mg C/ha/interval). Gross emissions are positive.
 
     # Calculates CO2 emissions from fire for each C pool using fire emission factors
     # if a Gef for CO2 is supplied AND if there was fire during the interval.
@@ -1360,10 +1102,10 @@ def calc_T_T_non_stand_disturbs(node, interval_length, burned_in_curr_interval, 
 
         # Equations divide by C_to_CO2 to put the emissions back in Mg C/ha. They are later converted back to Mg CO2/ha,
         # but we need CO2 fire emissions in Mg C/ha here for consistency with all other outputs.
-        agc_gross_emis_out = ((agc_pre_disturb / cn.biomass_to_carbon_non_mangrove) * Cf_forest * Gef_co2 * cn.g_to_kg) / cn.C_to_CO2 * agc_ef_CO2
-        bgc_gross_emis_out = ((bgc_pre_disturb / cn.biomass_to_carbon_non_mangrove) * Cf_forest * Gef_co2 * cn.g_to_kg) / cn.C_to_CO2 * bgc_ef_CO2
-        deadwood_c_gross_emis_out = ((deadwood_c_pre_disturb / cn.biomass_to_carbon_non_mangrove) * Cf_forest * Gef_co2 * cn.g_to_kg) / cn.C_to_CO2 * deadwood_c_ef_CO2
-        litter_c_gross_emis_out = ((litter_c_pre_disturb / cn.biomass_to_carbon_non_mangrove) * Cf_forest * Gef_co2 * cn.g_to_kg) / cn.C_to_CO2 * litter_c_ef_CO2
+        agc_gross_emis_out = ((agc_dens_in / cn.biomass_to_carbon_non_mangrove) * Cf_forest * Gef_co2 * cn.g_to_kg) / cn.C_to_CO2 * agc_ef_CO2
+        bgc_gross_emis_out = ((bgc_dens_in / cn.biomass_to_carbon_non_mangrove) * Cf_forest * Gef_co2 * cn.g_to_kg) / cn.C_to_CO2 * bgc_ef_CO2
+        deadwood_c_gross_emis_out = ((deadwood_c_dens_in / cn.biomass_to_carbon_non_mangrove) * Cf_forest * Gef_co2 * cn.g_to_kg) / cn.C_to_CO2 * deadwood_c_ef_CO2
+        litter_c_gross_emis_out = ((litter_c_dens_in / cn.biomass_to_carbon_non_mangrove) * Cf_forest * Gef_co2 * cn.g_to_kg) / cn.C_to_CO2 * litter_c_ef_CO2
 
         # Emission factor for burned forest is the combustion factor for forest
         agc_ef_CO2 = Cf_forest
@@ -1372,7 +1114,6 @@ def calc_T_T_non_stand_disturbs(node, interval_length, burned_in_curr_interval, 
         # print("c_dens_in:", c_dens_in)
         # print("agc_rf:", RF_AGC_pre_dist)
         # print("gain_year_count_pre_dist:", gain_year_count_pre_dist)
-        # print("agc_pre_disturb:", agc_pre_disturb)
         # print(f"Cf_forest: {Cf_forest}; Gef_co2: {Gef_co2}")
         # print("AGC emission factor for fire:", agc_ef_CO2)
         # print("agc_gross_emis_out:", agc_gross_emis_out)
@@ -1381,44 +1122,29 @@ def calc_T_T_non_stand_disturbs(node, interval_length, burned_in_curr_interval, 
     # Calculates CO2 emissions from forest loss for each C pool when no fire is detected
     else:
 
-        agc_gross_emis_out = agc_pre_disturb * agc_ef_CO2
-        bgc_gross_emis_out = bgc_pre_disturb * bgc_ef_CO2
-        deadwood_c_gross_emis_out = deadwood_c_pre_disturb * deadwood_c_ef_CO2
-        litter_c_gross_emis_out = litter_c_pre_disturb * litter_c_ef_CO2
+        agc_gross_emis_out = agc_dens_in * agc_ef_CO2
+        bgc_gross_emis_out = bgc_dens_in * bgc_ef_CO2
+        deadwood_c_gross_emis_out = deadwood_c_dens_in * deadwood_c_ef_CO2
+        litter_c_gross_emis_out = litter_c_dens_in * litter_c_ef_CO2
 
     # Gross emissions as an array
     c_gross_emissions_out = np.array([agc_gross_emis_out, bgc_gross_emis_out, deadwood_c_gross_emis_out, litter_c_gross_emis_out]).astype('float32')
 
 
-    # Step 6: Updates gross removals to include post-disturbance gross removals,
-    # if applicable (>=5 m height gain) (Mg C/ha/interval).
-    # gain_year_count_post_dist here is the number of years between the disturbance and the end of the interval.
-    # This applies only to 5-year interval data. There is no gross removals adjustment to annual data.
-    if interval_length == 5:
-        gain_year_count_post_dist = cn.five_year_interval_duration - gain_year_count_pre_dist - 1
-        post_dist_gross_removals = gain_year_count_post_dist * RF_post_dist
-
-        c_gross_removals_out = c_gross_removals_out - post_dist_gross_removals
-
-
-    # Step 7: Calculates ending carbon densities by carbon pool (Mg C/ha).
-    # Starts with carbon density in (list converted to np array), adds gross removals (subtracts negative value), subtracts emissions (positive value).
+    # Step 3: Calculates ending carbon densities by carbon pool (Mg C/ha).
+    # Starts with carbon density in (list converted to np array), subtracts emissions (positive value).
     # Ending carbon pools are not affected by non-CO2 emissions in the next step.
-    c_dens_out = np.array(c_dens_in).astype('float32') - c_gross_removals_out - c_gross_emissions_out
+    c_dens_out = np.array(c_dens_in).astype('float32') - c_gross_emissions_out
 
 
-    # Step 8: Calculates non-CO2 emissions (if relevant) (Mg CO2e/ha/interval)
-    # Default non-CO2 emissions values
-    ch4_flux_out = 0
-    n2o_flux_out = 0
-
+    # Step 4: Calculates non-CO2 emissions (if relevant) (Mg CO2e/ha/year)
     # Only assigns fire node code and calculates CH4 and N2O emissions if the pixel burned in the last interval
     if burned_in_curr_interval:
 
         state_out = accrete_node(node, cn.land_state_node_fire_value)
 
         # Selects just the carbon pools that have non-CO2 emissions from fire
-        c_pools_for_fire_non_CO2 = np.where(c_pools_fire_non_CO2 == 1, c_pre_disturb, 0)
+        c_pools_for_fire_non_CO2 = np.where(c_pools_fire_non_CO2 == 1, c_dens_in, 0)
 
         # Sums the C pools that have non-CO2 fire emissions. We don't track which C pools the CH4 and N2O emissions come from,
         # so the pools are combined.
@@ -1442,24 +1168,23 @@ def calc_T_T_non_stand_disturbs(node, interval_length, burned_in_curr_interval, 
 
         state_out = accrete_node(node, 2)
 
+        # Non-CO2 emissions get NoData if no fire
+        ch4_flux_out = np.nan
+        n2o_flux_out = np.nan
+
     non_co2_fluxes_out = np.array([ch4_flux_out, n2o_flux_out]).astype('float32')
 
-    # Step 9: Resets the forest age to 0 because this function always has a partial disturbance
-    # either with or without fire-- it doesn't matter. Age is reset either way.
-    forest_age_interval_end = 0
 
-    return (state_out, c_gross_emissions_out, c_gross_removals_out, non_co2_fluxes_out, c_dens_out,
-            RF_AGC_pre_dist_out, RF_BGC_pre_dist_out, agc_ef_CO2, gain_year_count_pre_dist, forest_age_interval_end)
+    return (state_out, c_gross_emissions_out, non_co2_fluxes_out, c_dens_out, agc_ef_CO2)
 
 
 # Gross fluxes and ending carbon stocks for trees remaining trees with non-stand-replacing disturbances (fires are allowed).
 # Carbon pool fluxes and densities are input and output as Mg C/ha(/interval) rather than Mg CO2 for arithmetic simplicity.
-# Applies to 5-year intervals and annual intervals.
 @jit(nopython=True)
-def calc_T_T_no_disturbs(node, interval_length, forest_age_interval_start, first_year_burned_during_interval, RF_AGC, RF_BGC,
+def calc_T_T_no_disturbs(node, forest_age_interval_start, burned_during_interval, RF_AGC, RF_BGC,
                          c_pools_fire_CO2, c_pools_fire_non_CO2, interval_end_year, c_dens_in,
-                         most_recent_year_not_tall_veg, Cf_forest, Gef_co2, Gef_ch4, Gef_n2o,
-                         deadwood_c_ratio, litter_c_ratio):
+                         most_recent_year_not_tall_veg, Cf_forest, Gef_co2, Gef_ch4, Gef_n2o, deadwood_c_ratio,
+                         litter_c_ratio):
 
     # Retrieves the starting densities for each carbon pool from the input array (Mg C/ha)
     agc_dens_in, bgc_dens_in, deadwood_c_dens_in, litter_c_dens_in = unpack_starting_carbon_densities(c_dens_in)
@@ -1469,37 +1194,12 @@ def calc_T_T_no_disturbs(node, interval_length, forest_age_interval_start, first
 
 
     # Step 1: Calculates the number of years of carbon gain before a fire occurred (years).
-    # Note that removals continue after the year of fire, too, for 5-year intervals. This gain_year_count_pre_dist is used to determine removals
-    # until the fire (i.e. carbon densities at the year of fire).
-    # Annual model has no gain in the year of disturbance (including fire),
-    # so gain_year_count_pre_dist = 0 when there is fire and = 1 when there is no fire.
-    # If there were multiple years of fires during the interval, the first one is used.
-    if interval_length == 5:
-        if first_year_burned_during_interval > 0:
-            # If a forest disturbance was detected, the gain_year_count_pre_dist are the number of years until detection of the last disturbance.
-            # There is no growth in the year of disturbance or the years after.
-            # The - 1 at the excludes the disturbance year from the gain_year_count_pre_dist since we decided there are no removals in the disturbance year.
-            # For example, if the time interval is 2010-2015 and the disturbance is detected in 2013 (t-2),
-            # there should be 2 years of growth (years t-4 and t-3, 2011 and 2012).
-            # This table illustrates each case for the example interval of 2010-2015.
-            # 0 years         11               - ((2015              - 2000)                - 5) - 1   (year t-4)
-            # 1 years         12               - ((2015              - 2000)                - 5) - 1   (year t-3)
-            # 2 years         13               - ((2015              - 2000)                - 5) - 1   (year t-2)
-            # 3 years         14               - ((2015              - 2000)                - 5) - 1   (year t-1)
-            # 4 years         15               - ((2015              - 2000)                - 5) - 1   (year t)
-            gain_year_count_pre_dist = first_year_burned_during_interval - ((interval_end_year - cn.first_model_year_5_years) - cn.five_year_interval_duration) - 1
-        else:
-            # If no fire was detected, removals occurred every year
-            gain_year_count_pre_dist = cn.five_year_interval_duration
-
-    elif interval_length == 1:
-        if first_year_burned_during_interval > 0:
-            gain_year_count_pre_dist = 0  # No removals in a disturbance/fire year, so no removals during annual interval with fire
-        else:
-            gain_year_count_pre_dist = 1  # One year of gain when there is no fire
-
+    # Model has no gain in the year of disturbance (including fire),
+    # so gain_year_count = 0 when there is fire and = 1 when there is no fire.
+    if burned_during_interval > 0:
+        gain_year_count = 0  # No removals in a fire year
     else:
-        raise ValueError("interval_length not valid: must be 1 or 5")
+        gain_year_count = cn.veg_modeL_increment  # One year of gain when there is no fire
 
 
     # Step 2: Assigns deadwood C and litter C ratios for removal factors, if relevant (unitless).
@@ -1507,17 +1207,14 @@ def calc_T_T_no_disturbs(node, interval_length, forest_age_interval_start, first
     # Thus, we need to check whether the pixel was non-tall vegetation at some point during the model before the end of this interval.
     # If conditions aren't met, the deadwood and litter ratios are set to 0 (no removals).
     # For simplicity, there are no deadwood or litter removals in loss intervals.
-    # This isn't used for annual intervals (just used to calculate gain before loss) but not limiting it to just 5-year intervals
-    # because it's not much computation.
     if most_recent_year_not_tall_veg == 0 or most_recent_year_not_tall_veg == interval_end_year:
         deadwood_c_ratio = 0.0
         litter_c_ratio = 0.0
 
 
-    # Step 3: Calculates pre-disturbance gross removals by carbon pools (Mg C/ha/interval) for 5-year and annual intervals. Gross removals are negative.
-    # Works for 5-year and annual intervals alike.
-    agc_gross_removals_out = float((RF_AGC * gain_year_count_pre_dist) * -1) #float() necessary for Numba typing
-    bgc_gross_removals_out = float((RF_BGC * gain_year_count_pre_dist) * -1) #float() necessary for Numba typing
+    # Step 3: Calculates pre-disturbance gross removals by carbon pools (Mg C/ha/interval). Gross removals are negative.
+    agc_gross_removals_out = float((RF_AGC * gain_year_count) * -1) #float() necessary for Numba typing
+    bgc_gross_removals_out = float((RF_BGC * gain_year_count) * -1) #float() necessary for Numba typing
     deadwood_c_gross_removals_out= agc_gross_removals_out * deadwood_c_ratio
     litter_c_gross_removals_out= agc_gross_removals_out * litter_c_ratio
 
@@ -1526,45 +1223,20 @@ def calc_T_T_no_disturbs(node, interval_length, forest_age_interval_start, first
     c_gross_removals_out = np.array([agc_gross_removals_out, bgc_gross_removals_out, deadwood_c_gross_removals_out, litter_c_gross_removals_out]).astype('float32')
 
 
-    # Step 4: Calculates carbon densities at the year of fire by carbon pool (Mg C/ha). This is not output from the model.
-    # For 5-year intervals, C pools pre-disturbance differ from input carbon pools.
-    # For annual intervals, C pools pre-disturbance are the same as input carbon pools because there is no gain before disturbance/fire.
-    if interval_length == 5:
-        agc_pre_disturb = agc_dens_in - agc_gross_removals_out
-        bgc_pre_disturb = bgc_dens_in - bgc_gross_removals_out
-        deadwood_c_pre_disturb = deadwood_c_dens_in - deadwood_c_gross_removals_out
-        litter_c_pre_disturb = litter_c_dens_in - litter_c_gross_removals_out
-
-        # Pre-disturbance carbon densities as an array, used as input for non-CO2 fire emissions and post-disturbance removals (if applicable)
-        c_pre_disturb = np.array([agc_pre_disturb, bgc_pre_disturb, deadwood_c_pre_disturb, litter_c_pre_disturb]).astype('float32')
-
-    # Assigning interval start C pools to pre-disturbance C pools rather than calculating them like in the 5-year interval
-    # branch reduces the number of calculations and is more explicit
-    elif interval_length == 1:
-        agc_pre_disturb = agc_dens_in
-        bgc_pre_disturb = bgc_dens_in
-        deadwood_c_pre_disturb = deadwood_c_dens_in
-        litter_c_pre_disturb = litter_c_dens_in
-        c_pre_disturb = np.array(c_dens_in).astype('float32')
-
-    else:
-        raise ValueError("interval_length not valid: must be 1 or 5")
-
-
-    # Step 5: Calculates CO2 gross emissions from fire by carbon pools (Mg C/ha/interval).  Which ones are emitted depends on whether fire was detected.
+    # Step 4: Calculates CO2 gross emissions from fire by carbon pools (Mg C/ha/interval).  Which ones are emitted depends on whether fire was detected.
 
     # Calculates CO2 emissions from fire for each C pool using fire emission factors
     # if a Gef for CO2 is supplied AND if there was fire during the interval.
     # This is used for non-stand replacing forest disturbances (as opposed to entire C pools being combusted).
     # From IPCC 2019 Eqn. 2.27
-    if first_year_burned_during_interval > 0:
+    if burned_during_interval > 0:
 
         # Equations divide by C_to_CO2 to put the emissions back in Mg C/ha. They are later converted back to Mg CO2/ha,
         # but we need CO2 fire emissions in Mg C/ha here for consistency with all other outputs.
-        agc_gross_emis_out = ((agc_pre_disturb / cn.biomass_to_carbon_non_mangrove) * Cf_forest * Gef_co2 * cn.g_to_kg) / cn.C_to_CO2 * agc_ef_CO2
-        bgc_gross_emis_out = ((bgc_pre_disturb / cn.biomass_to_carbon_non_mangrove) * Cf_forest * Gef_co2 * cn.g_to_kg) / cn.C_to_CO2 * bgc_ef_CO2
-        deadwood_c_gross_emis_out = ((deadwood_c_pre_disturb / cn.biomass_to_carbon_non_mangrove) * Cf_forest * Gef_co2 * cn.g_to_kg) / cn.C_to_CO2 * deadwood_c_ef_CO2
-        litter_c_gross_emis_out = ((litter_c_pre_disturb / cn.biomass_to_carbon_non_mangrove) * Cf_forest * Gef_co2 * cn.g_to_kg) / cn.C_to_CO2 * litter_c_ef_CO2
+        agc_gross_emis_out = ((agc_dens_in / cn.biomass_to_carbon_non_mangrove) * Cf_forest * Gef_co2 * cn.g_to_kg) / cn.C_to_CO2 * agc_ef_CO2
+        bgc_gross_emis_out = ((bgc_dens_in / cn.biomass_to_carbon_non_mangrove) * Cf_forest * Gef_co2 * cn.g_to_kg) / cn.C_to_CO2 * bgc_ef_CO2
+        deadwood_c_gross_emis_out = ((deadwood_c_dens_in / cn.biomass_to_carbon_non_mangrove) * Cf_forest * Gef_co2 * cn.g_to_kg) / cn.C_to_CO2 * deadwood_c_ef_CO2
+        litter_c_gross_emis_out = ((litter_c_dens_in / cn.biomass_to_carbon_non_mangrove) * Cf_forest * Gef_co2 * cn.g_to_kg) / cn.C_to_CO2 * litter_c_ef_CO2
 
         # Emission factor for burned forest is the combustion factor for forrest
         agc_ef_CO2 = Cf_forest
@@ -1572,64 +1244,44 @@ def calc_T_T_no_disturbs(node, interval_length, forest_age_interval_start, first
         # # For testing CO2 fire emissions
         # print("c_dens_in:", c_dens_in)
         # print("agc_rf:", agc_rf)
-        # print("gain_year_count_pre_dist:", gain_year_count_pre_dist)
-        # print("agc_pre_disturb:", agc_pre_disturb)
+        # print("gain_year_count:", gain_year_count)
         # print(f"Cf_forest: {Cf_forest}; Gef_co2: {Gef_co2}")
         # print("AGC emission factor for fire:", agc_ef_CO2)
         # print("agc_gross_emis_out:", agc_gross_emis_out)
         # os.quit()
 
-    # No emissions or emission factor if no fire detected
+    # No emissions or emission factor if no fire detected, set to NoData
     else:
 
-        agc_gross_emis_out = 0
-        bgc_gross_emis_out = 0
-        deadwood_c_gross_emis_out = 0
-        litter_c_gross_emis_out = 0
-        agc_ef_CO2 = 0
+        agc_gross_emis_out = np.nan
+        bgc_gross_emis_out = np.nan
+        deadwood_c_gross_emis_out = np.nan
+        litter_c_gross_emis_out = np.nan
+        agc_ef_CO2 = np.nan
 
     # Gross emissions as an array
     c_gross_emissions_out = np.array([agc_gross_emis_out, bgc_gross_emis_out, deadwood_c_gross_emis_out, litter_c_gross_emis_out]).astype('float32')
 
 
-    # Step 6: Updates gross removals to include post-fire gross removals, if applicable (Mg C/ha/interval).
-    # gain year count is the number of years between the disturbance and the end of the interval.
-    # This uses the same RFs before and after the fire.
-    # Only applies to 5-year interval data.
-    if (first_year_burned_during_interval > 0) and (interval_length == 5):
-
-        post_dist_RF = np.array([RF_AGC, RF_BGC, RF_AGC * deadwood_c_ratio, RF_AGC * litter_c_ratio]).astype('float32')
-        gain_year_count_post_dist = cn.five_year_interval_duration - gain_year_count_pre_dist - 1
-        post_dist_gross_removals = gain_year_count_post_dist * post_dist_RF
-
-        c_gross_removals_out = c_gross_removals_out - post_dist_gross_removals
-
-        # print("post_dist_RF:", post_dist_RF)
-        # print("gain_year_count_pre_dist:", gain_year_count_pre_dist)
-        # print("gain_year_count_post_dist:", gain_year_count_post_dist)
-        # print("post_dist_gross_removals:", post_dist_gross_removals)
-        # print("c_gross_removals_out_after_dist:", c_gross_removals_out)
-        # os.quit()
-
-
-    # Step 7: Calculates ending carbon densities by carbon pool.
-    # Starts with carbon density in (list converted to np array), adds gross removals (subtracts negative value), subtracts emissions.
+    # Step 5: Calculates ending carbon densities by carbon pool.
+    # Starts with carbon density in (list converted to np array), adds gross removals (subtracts negative value), subtracts emissions (positive value).
     # Ending carbon pools are not affected by non-CO2 emissions in the next step.
-    c_dens_out = np.array(c_dens_in).astype('float32') - c_gross_removals_out - c_gross_emissions_out
+    c_dens_out = np.array(c_dens_in).astype('float32') - c_gross_removals_out
+    # Only adjusts for emissions if emissions exist.
+    # Adding NaN emissions to c_dens_out would convert c_dens_out to NoData as well, which we don't want.
+    if burned_during_interval > 0:
+        c_dens_out = c_dens_out - c_gross_emissions_out
 
 
-    # Step 8: Calculates non-CO2 emissions (if relevant) (Mg CO2e/ha/interval)
-    # Default non-CO2 emissions values
-    ch4_flux_out = 0
-    n2o_flux_out = 0
+    # Step 6: Calculates non-CO2 emissions (if relevant) (Mg CO2e/ha/interval)
 
     # Only assigns fire node code and calculates CH4 and N2O emissions if the pixel burned in the last interval
-    if first_year_burned_during_interval > 0:
+    if burned_during_interval > 0:
 
         state_out = accrete_node(node, cn.land_state_node_fire_value)
 
         # Selects just the carbon pools that have non-CO2 emissions from fire
-        c_pools_for_fire_non_CO2 = np.where(c_pools_fire_non_CO2 == 1, c_pre_disturb, 0)
+        c_pools_for_fire_non_CO2 = np.where(c_pools_fire_non_CO2 == 1, np.array(c_dens_in).astype('float32'), 0)
 
         # Sums the C pools that have non-CO2 fire emissions. We don't track which C pools the CH4 and N2O emissions come from,
         # so the pools are combined.
@@ -1653,23 +1305,20 @@ def calc_T_T_no_disturbs(node, interval_length, forest_age_interval_start, first
 
         state_out = accrete_node(node, 2)
 
+        # Non-CO2 emissions get NoData if no fire
+        ch4_flux_out = np.nan
+        n2o_flux_out = np.nan
+
     non_co2_fluxes_out = np.array([ch4_flux_out, n2o_flux_out]).astype('float32')
 
 
-    # Step 9: Updates the forest age. Increments by the number of years in the interval.
-    # Age is not affected by fire, so age always increases in this function.
-    if interval_length == 5:
-        forest_age_interval_end = forest_age_interval_start + cn.five_year_interval_duration
-    elif interval_length == 1:
-        forest_age_interval_end = forest_age_interval_start + 1
-    else:
-        raise ValueError("interval_length not valid: must be 1 or 5")
+    # Step 7: Updates the forest age. Age is not affected by fire, so age always increases in this function.
+    forest_age_interval_end = forest_age_interval_start + cn.veg_modeL_increment
 
-    return state_out, c_gross_emissions_out, c_gross_removals_out, agc_ef_CO2, non_co2_fluxes_out, c_dens_out, gain_year_count_pre_dist, forest_age_interval_end
+    return state_out, c_gross_emissions_out, c_gross_removals_out, agc_ef_CO2, non_co2_fluxes_out, c_dens_out, gain_year_count, forest_age_interval_end
 
 
 # Gross fluxes and ending carbon stocks for non-cropland (without tall vegetation) converted to cropland (without tall vegetation).
-# Applies to 5-year intervals and annual intervals.
 @jit(nopython=True)
 def calc_NT_cropland_gain(c_pools_no_fire, c_dens_in, RF_array):
 
@@ -1705,7 +1354,7 @@ def calc_NT_cropland_gain(c_pools_no_fire, c_dens_in, RF_array):
 # Gross fluxes and ending carbon stocks for cropland converted to non-cropland (without tall vegetation).
 # Removals only if converted to short vegetation. Non-CO2 emissions only if fire.
 @jit(nopython=True)
-def calc_cropland_non_cropland(node, c_dens_in, c_pools_no_fire, times_burned_in_interval, RF_post_dist,
+def calc_cropland_non_cropland(node, c_dens_in, c_pools_no_fire, burned_in_current_interval, RF_post_dist,
                                Cf_crop_residue, Gef_CH4_crop_residue, Gef_N2O_crop_residue):
 
     # Retrieves the starting densities for each carbon pool from the input array (Mg C/ha)
@@ -1720,19 +1369,28 @@ def calc_cropland_non_cropland(node, c_dens_in, c_pools_no_fire, times_burned_in
     litter_c_gross_emis_out = litter_c_dens_in * litter_c_ef_CO2
     c_gross_emissions_out = np.array([agc_gross_emis_out, bgc_gross_emis_out, deadwood_c_gross_emis_out, litter_c_gross_emis_out]).astype('float32')
 
-    # Step 2: Calculates carbon gross removals (Mg C/ha/interval) (only if converted to short vegetation). Gross removals are negative.
-    c_gross_removals_out = RF_post_dist * -1  # Would be short vegetation removals (only for AGC and BGC)
 
-    # Step 3: Calculates ending carbon densities (Mg C/ha)
-    c_dens_out = np.array(c_dens_in).astype('float32') - c_gross_removals_out - c_gross_emissions_out
+    # Step 2: Calculates carbon gross removals (Mg C/ha/interval) (only if converted to short vegetation). Gross removals are negative.
+    if RF_post_dist[0] > 0:
+        c_gross_removals_out = RF_post_dist * -1
+
+    else:
+        c_gross_removals_out = np.array([np.nan, np.nan, np.nan, np.nan]).astype('float32')
+
+
+    # Step 3: Calculates ending carbon densities (Mg C/ha).
+    # Starts with carbon density in (list converted to np array), adds gross removals (subtracts negative value), subtracts emissions (positive value).
+    # Ending carbon pools are not affected by non-CO2 emissions in the next step.
+    c_dens_out = np.array(c_dens_in).astype('float32') - c_gross_emissions_out
+    # Only adjusts for removals if removals exist.
+    # Adding NaN removals to c_dens_out would convert c_dens_out to NoData as well, which we don't want.
+    if RF_post_dist[0] > 0:
+        c_dens_out = c_dens_out - c_gross_removals_out
+
 
     # Step 4: Calculates non-CO2 emissions (if relevant) (Mg CO2e/ha/interval)
-    # Default non-CO2 emissions values
-    ch4_flux_out = 0
-    n2o_flux_out = 0
-
     # Only assigns fire node code and calculates CH4 and N2O emissions if the pixel burned in the last interval
-    if times_burned_in_interval > 0:
+    if burned_in_current_interval > 0:
 
         state_out = accrete_node(node, cn.land_state_node_fire_value)
 
@@ -1743,8 +1401,8 @@ def calc_cropland_non_cropland(node, c_dens_in, c_pools_no_fire, times_burned_in
         ch4_flux_out, n2o_flux_out = non_CO2_fire_equations(residue_carbon, Cf_crop_residue, Gef_CH4_crop_residue, Gef_N2O_crop_residue)
 
         # Multiplies the per-burn emissions by the number of times burned to get total emissions during the interval
-        ch4_flux_out = ch4_flux_out * times_burned_in_interval
-        n2o_flux_out = n2o_flux_out * times_burned_in_interval
+        ch4_flux_out = ch4_flux_out * burned_in_current_interval
+        n2o_flux_out = n2o_flux_out * burned_in_current_interval
 
         # # For testing non-CO2 emissions
         # print("c_dens_in:", c_dens_in)
@@ -1760,6 +1418,10 @@ def calc_cropland_non_cropland(node, c_dens_in, c_pools_no_fire, times_burned_in
 
         state_out = accrete_node(node, 2)
 
+        # Non-CO2 emissions get NoData if no fire
+        ch4_flux_out = np.nan
+        n2o_flux_out = np.nan
+
     non_co2_fluxes_out = np.array([ch4_flux_out, n2o_flux_out]).astype('float32')
 
     return state_out, c_gross_emissions_out, c_gross_removals_out, c_dens_out, non_co2_fluxes_out
@@ -1771,17 +1433,16 @@ def calc_cropland_non_cropland(node, c_dens_in, c_pools_no_fire, times_burned_in
 @jit(nopython=True)
 def calc_cropland_cropland(node, c_dens_in, times_burned_in_interval, Cf_crop_residue, Gef_CH4_crop_residue, Gef_N2O_crop_residue):
 
-    # Step 1: Calculates carbon densities, carbon gross emissions and carbon gross removals (no changes to any)
+    # Step 1: Calculates carbon densities, carbon gross emissions and carbon gross removals (no changes to any).
+    # Emissions and removals set to 0 because we are explicitly assuming no change in carbon densities
+    # in cropland remaining cropland. That is, emissions are removals in cropland remaining cropland are possible
+    # but we are setting them to 0 under Tier 1 assumptions.
     c_dens_out = np.array(c_dens_in).astype('float32')
-    c_gross_emissions_out = np.array([0, 0, 0, 0]).astype('float32')  # Specified for completeness
-    c_gross_removals_out = np.array([0, 0, 0, 0]).astype('float32')  # Specified for completeness
+    c_gross_emissions_out = np.array([0, 0, 0, 0]).astype('float32')
+    c_gross_removals_out = np.array([0, 0, 0, 0]).astype('float32')
 
 
     # Step 2: Calculates non-CO2 emissions (if relevant) (Mg CO2e/ha/interval)
-    # Default non-CO2 emissions values
-    ch4_flux_out = 0
-    n2o_flux_out = 0
-
     # Only assigns fire node code and calculates CH4 and N2O emissions if the pixel burned in the last interval
     if times_burned_in_interval > 0:
 
@@ -1807,11 +1468,14 @@ def calc_cropland_cropland(node, c_dens_in, times_burned_in_interval, Cf_crop_re
         #     print(f"ch4_flux_out: {ch4_flux_out}; n2o_flux_out: {n2o_flux_out};")
         #     # sys.quit()
 
-
     # Node code if no fire in the last interval. No CH4 and N2O emissions calculated.
     else:
 
         state_out = accrete_node(node, 2)
+
+        # Non-CO2 emissions get NoData if no fire
+        ch4_flux_out = np.nan
+        n2o_flux_out = np.nan
 
     non_co2_fluxes_out = np.array([ch4_flux_out, n2o_flux_out]).astype('float32')
 
@@ -1819,34 +1483,26 @@ def calc_cropland_cropland(node, c_dens_in, times_burned_in_interval, Cf_crop_re
 
 
 # Gross fluxes and ending carbon stocks for non-short vegetation/non-forest/non-cropland converted to short vegetation.
-# Applies to 5-year intervals and annual intervals.
 @jit(nopython=True)
-def calc_short_veg_gain(rf):
+def calc_short_veg_gain(c_dens_in, rf):
 
-    # C densities should already be 0 because the starting LC should have been forced to 0s, but this is safer.
-    c_dens_in = [0, 0, 0, 0]
-
-    # Step 1: Calculates carbon densities, carbon gross emissions and carbon gross removals (no changes to any)
-    c_gross_emissions_out = np.array([0, 0, 0, 0]).astype('float32')  # Specified for completeness
-
-    # Step 2: Calculates gross removals.
-    # Gross removals is the annual crop AGC removals after residual carbon is lost (Mg C/ha/interval).
+    # Step 1: Calculates gross removals.
     # Gross removals is negative.
     c_gross_removals_out = -1 * rf
 
-    # Step 3: Calculates ending carbon densities by carbon pool (Mg C/ha).
-    # Starts with carbon density in (list converted to np array), subtracts emissions (positive value), subtracts cropland removals (negative value).
+    # Step 2: Calculates ending carbon densities by carbon pool (Mg C/ha).
+    # Starts with carbon density in (list converted to np array), subtracts short veg removals (negative value).
     # Ending carbon pools are not affected by non-CO2 emissions in the next step.
     c_dens_out = np.array(c_dens_in).astype('float32') - c_gross_removals_out
 
-    return c_gross_emissions_out, c_gross_removals_out, c_dens_out
+    return c_gross_removals_out, c_dens_out
 
 
 # Gross fluxes and ending carbon stocks for short vegetation converted to non-short vegetation, non-forest or non-cropland.
 # No CO2 removals. CO2 emissions occur.
 # There are non-CO2 emissions where there is fire (biomass burning).
 @jit(nopython=True)
-def calc_short_veg_loss(node, c_dens_in, c_pools_no_fire, times_burned_in_interval, Cf_grassland, Gef_CH4_grassland, Gef_N2O_grassland):
+def calc_short_veg_loss(node, c_dens_in, c_pools_no_fire, burned_in_current_interval, Cf_grassland, Gef_CH4_grassland, Gef_N2O_grassland):
 
     # Retrieves the starting densities for each carbon pool from the input array (Mg C/ha)
     agc_dens_in, bgc_dens_in, deadwood_c_dens_in, litter_c_dens_in = unpack_starting_carbon_densities(c_dens_in)
@@ -1854,7 +1510,7 @@ def calc_short_veg_loss(node, c_dens_in, c_pools_no_fire, times_burned_in_interv
     agc_ef_CO2, bgc_ef_CO2, deadwood_c_ef_CO2, litter_c_ef_CO2 = unpack_emission_factors(c_pools_no_fire)
 
 
-    # Step 1: Calculates carbon densities (all pools 0 Mg C/ha), carbon gross emissions (AGC only) and carbon gross removals (none)
+    # Step 1: Calculates carbon densities and carbon gross emissions (all pools). No removals.
     agc_gross_emis_out = agc_dens_in * agc_ef_CO2
     bgc_gross_emis_out = bgc_dens_in * bgc_ef_CO2
     deadwood_c_gross_emis_out = deadwood_c_dens_in * deadwood_c_ef_CO2
@@ -1867,16 +1523,11 @@ def calc_short_veg_loss(node, c_dens_in, c_pools_no_fire, times_burned_in_interv
 
     c_dens_out = np.array([agc_dens_out, bgc_dens_out, deadwood_c_dens_out, litter_c_dens_out]).astype('float32')
     c_gross_emissions_out = np.array([agc_gross_emis_out, bgc_gross_emis_out, deadwood_c_gross_emis_out, litter_c_gross_emis_out]).astype('float32')
-    c_gross_removals_out = np.array([0, 0, 0, 0]).astype('float32')  # Specified for completeness
 
 
-    # Step 2: Calculates non-CO2 emissions (if relevant) (Mg CO2e/ha/interval)
-    # Default non-CO2 emissions values
-    ch4_flux_out = 0
-    n2o_flux_out = 0
-
+    # Step 2: Calculates non-CO2 emissions (if relevant) (Mg CO2e/ha/year)
     # Only assigns fire node code and calculates CH4 and N2O emissions if the pixel burned in the last interval
-    if times_burned_in_interval > 0:
+    if burned_in_current_interval > 0:
 
         state_out = accrete_node(node, cn.land_state_node_fire_value)
 
@@ -1884,8 +1535,8 @@ def calc_short_veg_loss(node, c_dens_in, c_pools_no_fire, times_burned_in_interv
         ch4_flux_out, n2o_flux_out = non_CO2_fire_equations(c_dens_in[0], Cf_grassland, Gef_CH4_grassland, Gef_N2O_grassland)
 
         # Multiplies the per-burn emissions by the number of times burned to get total emissions during the interval
-        ch4_flux_out = ch4_flux_out * times_burned_in_interval
-        n2o_flux_out = n2o_flux_out * times_burned_in_interval
+        ch4_flux_out = ch4_flux_out * burned_in_current_interval
+        n2o_flux_out = n2o_flux_out * burned_in_current_interval
 
         # # For testing non-CO2 emissions
         # print("c_dens_in:", c_dens_in)
@@ -1900,9 +1551,13 @@ def calc_short_veg_loss(node, c_dens_in, c_pools_no_fire, times_burned_in_interv
 
         state_out = accrete_node(node, 2)
 
+        # Non-CO2 emissions get NoData if no fire
+        ch4_flux_out = np.nan
+        n2o_flux_out = np.nan
+
     non_co2_fluxes_out = np.array([ch4_flux_out, n2o_flux_out]).astype('float32')
 
-    return state_out, c_gross_emissions_out, c_gross_removals_out, c_dens_out, non_co2_fluxes_out
+    return state_out, c_gross_emissions_out, c_dens_out, non_co2_fluxes_out
 
 
 # Gross fluxes and ending carbon stocks for short vegetation remaining short vegetation.
@@ -1911,17 +1566,16 @@ def calc_short_veg_loss(node, c_dens_in, c_pools_no_fire, times_burned_in_interv
 @jit(nopython=True)
 def calc_short_veg_short_veg(node, c_dens_in, times_burned_in_interval, Cf_grassland, Gef_CH4_grassland, Gef_N2O_grassland):
 
-    # Step 1: Calculates carbon densities, carbon gross emissions and carbon gross removals (no changes to any)
+    # Step 1: Calculates carbon densities, carbon gross emissions and carbon gross removals (no changes to any).
+    # Emissions and removals set to 0 because we are explicitly assuming no change in carbon densities
+    # in cropland remaining cropland. That is, emissions are removals in cropland remaining cropland are possible
+    # but we are setting them to 0 under Tier 1 assumptions.
     c_dens_out = np.array(c_dens_in).astype('float32')
     c_gross_emissions_out = np.array([0, 0, 0, 0]).astype('float32')  # Specified for completeness
     c_gross_removals_out = np.array([0, 0, 0, 0]).astype('float32')  # Specified for completeness
 
 
-    # Step 2: Calculates non-CO2 emissions (if relevant) (Mg CO2e/ha/interval)
-    # Default non-CO2 emissions values
-    ch4_flux_out = 0
-    n2o_flux_out = 0
-
+    # Step 2: Calculates non-CO2 emissions (if relevant) (Mg CO2e/ha/year)
     # Only assigns fire node code and calculates CH4 and N2O emissions if the pixel burned in the last interval
     if times_burned_in_interval > 0:
 
@@ -1946,6 +1600,10 @@ def calc_short_veg_short_veg(node, c_dens_in, times_burned_in_interval, Cf_grass
     else:
 
         state_out = accrete_node(node, 2)
+
+        # Non-CO2 emissions get NoData if no fire
+        ch4_flux_out = np.nan
+        n2o_flux_out = np.nan
 
     non_co2_fluxes_out = np.array([ch4_flux_out, n2o_flux_out]).astype('float32')
 

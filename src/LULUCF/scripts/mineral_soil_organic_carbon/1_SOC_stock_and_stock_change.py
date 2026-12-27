@@ -34,6 +34,9 @@ python -m src.utilities.create_cluster -n 200 -t 1 -m 8 -cn mineral_soil
 python -m src.LULUCF.scripts.mineral_soil_organic_carbon.1_SOC_stock_and_stock_change -cn mineral_soil -mt standard -mpd global -cshp s3://gfw2-data/climate/AFOLU_flux_model/fishnet_1x1deg/20250429/fishnet_GADM41_1x1deg__spatial_join_intersect__20250428__center_in.shp -ln "This is intended to be the definitive SOC timeseries creation for 2000-2022."
 
 Based on https://chatgpt.com/g/g-vK4oPfjfp-coding-assistant/c/6877a34b-02cc-800a-88cc-a123cdc9ed1b
+
+#TODO Change output stock year to a middle year of the interval (e.g., 2000/2005 becomes 2002 or 2003). Not sure about the output change year.
+#TODO Add adaptive scaling so workers shut down as they are no longer needed (as in summative LULUCF script, added in Claude session 'LULUCF 30-m outputs script')
 """
 
 import argparse
@@ -53,7 +56,6 @@ import re
 import zarr
 from dask.distributed import print
 from dask import config
-from concurrent.futures import ThreadPoolExecutor
 
 # Project imports
 from src.utilities import constants_and_names as cn
@@ -74,8 +76,6 @@ def create_soil_C_density_and_change(bounds, is_large_run, stage, no_upload, cre
     logger_worker = lu.setup_logging_worker()
 
     chunk_start_time = time.time()
-
-    uu.rename_s3_task_file(stage, bounds, "preprocessing_", is_large_run, logger_worker)
 
     bounds_str = uu.boundstr(bounds)  # String form of chunk bounds, from e.g., [8, -1, 9, 0] to 8_-1_9_0
     tile_id = uu.xy_to_tile_id(bounds[0], bounds[3])  # tile_id in YYN/S_XXXE/W
@@ -344,15 +344,8 @@ def create_soil_C_density_and_change(bounds, is_large_run, stage, no_upload, cre
             # Dictionary with metadata for each array
             out_dict_combined[key] = [value, data_type, out_pattern, interval_year_range, s3_path_without_bucket]
 
-        # Converts output numpy arrays to local rasters and puts them in a list of files to upload in parallel
-        upload_tasks = uu.save_and_upload_small_raster_set(bounds, chunk_length_pixels, tile_id, bounds_str,
-                                                           out_dict_combined, is_large_run, logger_worker, out_no_data_val)
-
-        lu.print_and_log(f"Upload tasks created for {bounds_str} in {tile_id}. Uploading now: {uu.timestr()}", False,logger_worker)
-
-        # Execute uploads in parallel
-        with ThreadPoolExecutor(max_workers=5) as executor:
-            executor.map(lambda args: uu.upload_raster_to_s3(*args), upload_tasks)
+        uu.save_and_upload_small_raster_set(bounds, chunk_length_pixels, tile_id, bounds_str,
+                                            out_dict_combined, is_large_run, logger_worker, out_no_data_val, max_workers=15)
 
         upload_end_time = time.time()
         lu.print_and_log(f"Uploads completed for {bounds_str} in {tile_id} using {outputs_by_interval_dir_list[0]} in {round(upload_end_time - upload_start_time)} seconds: {uu.timestr()}", is_large_run, logger_worker)
@@ -361,9 +354,6 @@ def create_soil_C_density_and_change(bounds, is_large_run, stage, no_upload, cre
     lu.print_and_log(f"  Total chunk processing for {bounds_str} in {round(chunk_end_time - chunk_start_time)} seconds: {uu.timestr()}",False, logger_worker)
 
     return_message = f"Success for {bounds_str}: {uu.timestr()}"
-
-    # Removes task tracking file from S3 once task is successful
-    uu.delete_s3_task_file(stage, bounds, is_large_run, logger_worker)
 
     # To track peak memory usage
     # Per https://chatgpt.com/g/g-p-69399a7fcc808191b337d3fac695447c-afolu-flux-model/c/6949a74e-1388-832d-8f8e-5e9bf084ecb8
@@ -486,9 +476,8 @@ def main(cluster_name, model_type,
     if create_zarr:
 
         # Creates s3 paths for the raw mega-zarr
-        zarr_path = zu.create_zarr_path(cn.SOC_path_zarr, chunk_size_pixels, 'N/A',
-                                        model_type, cn.SOC_model_version_underscore, model_path_description,
-                                        run_date, main_logger)
+        zarr_path = zu.create_zarr_path(cn.SOC_path_zarr, chunk_size_pixels, model_path_description, run_date,
+                                        cn.SOC_model_version_underscore, model_type, 'N/A')
 
         # These variables are added to the mega-zarr
         # Adds the unit to the zarr variable names (uses re.sub to apply to end of string only so that these don't overwrite each other).
@@ -512,7 +501,7 @@ def main(cluster_name, model_type,
 
         # Creates the global mega-zarr with metadata only
         zu.initialize_global_zarr(zarr_path, outputs_to_zarr_with_unit, len(cn.SOC_density_intervals),
-                                  ((cn.end_year_count), chunk_size_pixels, chunk_size_pixels), main_logger)
+                                  ((cn.veg_end_year_count), chunk_size_pixels, chunk_size_pixels), main_logger)
 
         fs = fsspec.filesystem("s3", anon=False)
         mapper = fs.get_mapper(zarr_path)
@@ -548,7 +537,6 @@ def main(cluster_name, model_type,
     for i, chunk_batch in enumerate(chunk_batches):
         main_logger.info(f"Processing batch {i + 1}/{len(chunk_batches)} ({len(chunk_batch)} chunks): {uu.timestr()}")
         main_logger.info("Creating batch task txts in s3...")
-        uu.create_s3_task_files(stage, chunk_batch)
 
         # This approach handles large task lists (graphs) better than [dask.delayed(calculate_and_upload_LULUCF_fluxes ... )]
         futures = []
@@ -671,7 +659,7 @@ def main(cluster_name, model_type,
                 chunk_list=chunk_list,
                 var=test_var_name,
                 zarr_path=zarr_path,
-                interval_end_years=cn.SOC_density_intervals
+                output_years=cn.SOC_density_intervals
             )
 
             # After all zarr chunk stats is done for the dataset-year combination,

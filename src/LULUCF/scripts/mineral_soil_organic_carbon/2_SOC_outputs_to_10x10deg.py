@@ -50,7 +50,6 @@ python -m src.utilities.create_cluster -n 200 -t 1 -m 32 -cn mineral_soil
 python -m src.LULUCF.scripts.mineral_soil_organic_carbon.2_SOC_outputs_to_10x10deg -cn mineral_soil -mt standard -mpd global -mcstn soil_carbon_densities_and_changes_1x1_chunk_statistics_20260526_15_43_37__with_pivots__KEEP.xlsx -cshp s3://gfw2-data/climate/AFOLU_flux_model/fishnet_1x1deg/20250429/fishnet_GADM41_1x1deg__spatial_join_intersect__20250428__center_in.shp --input_date YYYYMMDD --log_note "10x10 deg tile creation for SOC v1.0.1 (2000-2022, revised organic/mineral soil split)."
 
 Based on https://chatgpt.com/g/g-vK4oPfjfp-coding-assistant/c/690a21cd-2ea0-8333-9c7f-7091f8016fb3
-#TODO Parallelize 10x10 deg tile uploads in create_10x10_deg_geotif_from_zarr, per Claude session 'LULUCF 30-m outputs script'. Applies to veg, SOC, and LULUCF. Haven't tried at all.
 """
 
 import argparse
@@ -165,9 +164,8 @@ def main(cluster_name, input_date, model_type, run_local, no_log, no_upload, mod
     source_zarr_chunk_size = cn.chunk_dims  #4000x4000
 
     # The zarr path that's being used
-    zarr_path = zu.create_zarr_path(cn.SOC_path_zarr, source_zarr_chunk_size, 'N/A',
-                                    model_type, cn.SOC_model_version_underscore, model_path_description,
-                                    input_date, main_logger)
+    zarr_path = zu.create_zarr_path(cn.SOC_path_zarr, source_zarr_chunk_size, model_path_description, input_date,
+                                    cn.SOC_model_version_underscore, model_type, 'N/A')
     fs = fsspec.filesystem("s3")
     main_logger.info(f"Aggregating from zarr ({source_zarr_chunk_size} pixel chunks): {zarr_path}")
     main_logger.info(f"Zarr exists: {fs.exists(zarr_path)}")

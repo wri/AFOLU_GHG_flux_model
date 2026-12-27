@@ -187,10 +187,11 @@ def remove_ticks(ax):
     ax.set_xticklabels([])  # Remove x-axis labels
     ax.set_yticklabels([])  # Remove y-axis labels
 
-def create_divergent_legend_asymmetric(fig, vmin, vmax, title_text, tick_labels,
+def create_divergent_legend_asymmetric(fig, ax, vmin, vmax, title_text, tick_labels,
                                        year, colors_rgb, percentiles, percentile_0, main_logger,
                                        colorbar_height_multiplier=1.0, add_intermediate_ticks=False,
-                                       show_direction_arrows=False, colorbar_left_offset=0.0):
+                                       show_direction_arrows=False, colorbar_left_offset=0.0,
+                                       cbar_left_fig_frac=None):
     """
     Creates a vertical divergent colorbar legend whose colors match the map exactly.
 
@@ -241,13 +242,15 @@ def create_divergent_legend_asymmetric(fig, vmin, vmax, title_text, tick_labels,
     main_logger.info(f"  Neutral tick at bar height 0.5 (TwoSlopeNorm convention)")
 
     # Adds the colorbar axis; height is scaled by colorbar_height_multiplier;
-    # left position shifted by colorbar_left_offset to make room for direction arrows if needed
-    cbar_ax = fig.add_axes([          # [left, bottom, width, height]
-        cn.colorbar_dimensions[0] + cn.colorbar_dimensions[2] + colorbar_left_offset,
-        cn.colorbar_dimensions[1],
-        cn.colorbar_dimensions[2],
-        cn.colorbar_dimensions[3] * colorbar_height_multiplier
-    ])
+    # left position shifted by colorbar_left_offset to make room for direction arrows if needed.
+    # cbar_left_fig_frac overrides the default position (useful for regional maps where the
+    # default left-margin position would float in transparent ocean).
+    left_fig = cbar_left_fig_frac if cbar_left_fig_frac is not None else (
+        cn.colorbar_dimensions[0] + cn.colorbar_dimensions[2] + colorbar_left_offset)
+    bot_fig  = cn.colorbar_dimensions[1]
+    w_fig    = cn.colorbar_dimensions[2]
+    h_fig    = cn.colorbar_dimensions[3] * colorbar_height_multiplier
+    cbar_ax = fig.add_axes([left_fig, bot_fig, w_fig, h_fig])
 
     # Colorbar ticks are in DATA space (kt); TwoSlopeNorm positions them correctly on the bar
     cb = plt.colorbar(sm, cax=cbar_ax, orientation="vertical")
@@ -305,10 +308,10 @@ def create_divergent_legend_asymmetric(fig, vmin, vmax, title_text, tick_labels,
         transform=cbar_ax.transAxes
     )
 
-def create_unidirection_legend(fig, img, lower_lim_all_yrs, upper_lim_all_yrs, title_text, tick_labels,
+def create_unidirection_legend(fig, ax, img, lower_lim_all_yrs, upper_lim_all_yrs, title_text, tick_labels,
                                year, colors_rgb, percentiles, main_logger,
                                colorbar_height_multiplier=1.0, add_intermediate_ticks=False,
-                               label_divisor=1.0, colorbar_left_offset=0.0):
+                               label_divisor=1.0, colorbar_left_offset=0.0, cbar_left_fig_frac=None):
     """
     Creates a vertical colorbar legend with a left-aligned title above it.
     :param fig: The figure
@@ -332,13 +335,15 @@ def create_unidirection_legend(fig, img, lower_lim_all_yrs, upper_lim_all_yrs, t
     net_colors_rgb_hex = ['#{:02x}{:02x}{:02x}'.format(r, g, b) for r, g, b in colors_rgb]
 
     # Add a vertical colorbar (legend) in the bottom-left of the map;
-    # height scaled by colorbar_height_multiplier; position shifted right by colorbar_left_offset
-    cbar_ax = fig.add_axes([          # [left, bottom, width, height]
-        cn.colorbar_dimensions[0] + cn.colorbar_dimensions[2] + colorbar_left_offset,
-        cn.colorbar_dimensions[1],
-        cn.colorbar_dimensions[2],
-        cn.colorbar_dimensions[3] * colorbar_height_multiplier
-    ])
+    # height scaled by colorbar_height_multiplier; position shifted right by colorbar_left_offset.
+    # cbar_left_fig_frac overrides the default position (useful for regional maps where the
+    # default left-margin position would float in transparent ocean).
+    left_fig = cbar_left_fig_frac if cbar_left_fig_frac is not None else (
+        cn.colorbar_dimensions[0] + cn.colorbar_dimensions[2] + colorbar_left_offset)
+    bot_fig  = cn.colorbar_dimensions[1]
+    w_fig    = cn.colorbar_dimensions[2]
+    h_fig    = cn.colorbar_dimensions[3] * colorbar_height_multiplier
+    cbar_ax = fig.add_axes([left_fig, bot_fig, w_fig, h_fig])
     cb = plt.colorbar(img, cax=cbar_ax, orientation="vertical")
 
     if add_intermediate_ticks:
@@ -581,7 +586,7 @@ def save_mean_annual_geotif(local_reproj_folder, pattern_segment, year_path_repr
             'nodata': 0  # Match your other rasters
         })
 
-        out_path_mean_geotiff = f"{local_reproj_folder}/{pattern_segment}{cn.flux_aggreg_pixel_meaning}_v{cn.veg_model_version_underscore}_{cn.interval_end_years_annual[0]}_{cn.interval_end_years_annual[-1]}_mean_global_reproj.tif"
+        out_path_mean_geotiff = f"{local_reproj_folder}/{pattern_segment}{cn.flux_aggreg_pixel_meaning}_v{cn.veg_model_version_underscore}_{cn.veg_outputs_years[0]}_{cn.veg_outputs_years[-1]}_mean_global_reproj.tif"
 
         with rasterio.open(out_path_mean_geotiff, 'w', **profile) as dst:
             dst.write(mean_data_to_write, 1)
@@ -607,7 +612,7 @@ def map_net_flux(s3_folders, model_type, model_path_description,
         bounding_box_proj = None
 
     # First pass: Reprojects input rasters
-    for i, year in enumerate(cn.interval_end_years_annual[0:]):
+    for i, year in enumerate(cn.veg_outputs_years[0:]):
     # for i, year in enumerate(cn.interval_end_years_annual[2:3]): # For testing a specific year
 
         # The s3 folder to process for this year
@@ -641,7 +646,7 @@ def map_net_flux(s3_folders, model_type, model_path_description,
     main_logger.info("\n\n---Computing mean raster to derive shared legend limits...")
     yearly_data_for_limits = []
 
-    for i, year in enumerate(cn.interval_end_years_annual[0:]):
+    for i, year in enumerate(cn.veg_outputs_years[0:]):
         s3_folder = s3_folders[i]
         parts = s3_folder.strip('/').split('/')
 
@@ -689,7 +694,7 @@ def map_net_flux(s3_folders, model_type, model_path_description,
     yearly_data_stack = []
     yearly_masked_data = []
 
-    for i, year in enumerate(cn.interval_end_years_annual[0:]):
+    for i, year in enumerate(cn.veg_outputs_years[0:]):
     # for i, year in enumerate(cn.interval_end_years_annual[0:2]): # For testing a specific year
     # for i, year in enumerate(cn.interval_end_years_annual[0:4]): # For testing a specific year
 
@@ -798,7 +803,7 @@ def map_net_flux(s3_folders, model_type, model_path_description,
             title_text = f"Net greenhouse gas flux\nAll vegetation pools, CO2 only\nkt CO$_2$e yr$^{{-1}}$"
 
         # Creates legend
-        create_divergent_legend_asymmetric(fig, rounded_lower_lim_all_yrs, rounded_upper_lim_all_yrs,
+        create_divergent_legend_asymmetric(fig, ax, rounded_lower_lim_all_yrs, rounded_upper_lim_all_yrs,
                                            title_text, tick_labels,
                                            year, colors_rgb, percentiles, percentile_0, main_logger,
                                            colorbar_height_multiplier=1.8, add_intermediate_ticks=True,
@@ -829,7 +834,7 @@ def map_net_flux(s3_folders, model_type, model_path_description,
             percentile_0_ref = percentile_0
 
     # Creates gifs of timeseries
-    gif_base_name = f"veg_{pattern_segment_revised}__{cn.interval_end_years_annual[0]}_{cn.interval_end_years_annual[-1]}__v{cn.veg_model_version_underscore}"
+    gif_base_name = f"veg_{pattern_segment_revised}__{cn.veg_outputs_years[0]}_{cn.veg_outputs_years[-1]}__v{cn.veg_model_version_underscore}"
     create_gif(
         out_maps_for_gif, main_logger,
         output_gif_path=f"{local_gif_folder}/{gif_base_name}"
@@ -873,7 +878,7 @@ def map_net_flux(s3_folders, model_type, model_path_description,
                        percentile_0_mean * cn.net_percentiles[5], percentile_0_mean * cn.net_percentiles[6], percentile_0_mean * cn.net_percentiles[7],
                        percentile_0_mean * cn.net_percentiles[8], percentile_0_mean * cn.net_percentiles[9]]
 
-    create_divergent_legend_asymmetric(fig, rounded_lower_lim_all_yrs, rounded_upper_lim_all_yrs,
+    create_divergent_legend_asymmetric(fig, ax, rounded_lower_lim_all_yrs, rounded_upper_lim_all_yrs,
                                        title_text, tick_labels,
                                        "avg", colors_rgb, percentiles_avg, percentile_0_mean, main_logger,
                                        colorbar_height_multiplier=1.8, add_intermediate_ticks=True,
@@ -882,7 +887,7 @@ def map_net_flux(s3_folders, model_type, model_path_description,
     remove_ticks(ax)
 
     # Save the JPEG
-    core_jpeg_name_avg = f"veg_{pattern_segment_revised}__mean_{cn.interval_end_years_annual[0]}_{cn.interval_end_years_annual[-1]}__v{cn.veg_model_version_underscore}__{uu.timestr()[0:8]}"
+    core_jpeg_name_avg = f"veg_{pattern_segment_revised}__mean_{cn.veg_outputs_years[0]}_{cn.veg_outputs_years[-1]}__v{cn.veg_model_version_underscore}__{uu.timestr()[0:8]}"
     if bounding_box_description:
         core_jpeg_name_avg += f"_{bounding_box_description}"
 
@@ -916,13 +921,13 @@ def map_net_flux(s3_folders, model_type, model_path_description,
         cbar_ax.text(0, 1.05, _title, fontsize=cn.legend_fontsize, ha="left", va="bottom",
                      transform=cbar_ax.transAxes)
 
-    core_jpeg_name_nine = f"veg_{pattern_segment_revised}__9panel_{cn.interval_end_years_annual[0]}_{cn.interval_end_years_annual[-1]}__v{cn.veg_model_version_underscore}__{uu.timestr()[0:8]}"
+    core_jpeg_name_nine = f"veg_{pattern_segment_revised}__9panel_{cn.veg_outputs_years[0]}_{cn.veg_outputs_years[-1]}__v{cn.veg_model_version_underscore}__{uu.timestr()[0:8]}"
     if bounding_box_description:
         core_jpeg_name_nine += f"_{bounding_box_description}"
     nine_panel_jpeg = f"{local_jpeg_non_pres_folder}/{core_jpeg_name_nine}.jpeg"
 
     create_nine_panel_map(nine_panel_jpeg, yearly_masked_data, cmap, norm,
-                          raster_extent, country_shapefile, cn.interval_end_years_annual,
+                          raster_extent, country_shapefile, cn.veg_outputs_years,
                           bounding_box_proj, _legend_fn_net, main_logger)
 
     series_end_time = time.time()
@@ -945,7 +950,7 @@ def map_gross(s3_folders, model_type, model_path_description,
         bounding_box_proj = None
 
     # First pass: Reprojects input rasters
-    for i, year in enumerate(cn.interval_end_years_annual[0:]):
+    for i, year in enumerate(cn.veg_outputs_years[0:]):
     # for i, year in enumerate(cn.interval_end_years_annual[2:3]): # For testing a specific year
 
         # The s3 folder to process for this year
@@ -979,7 +984,7 @@ def map_gross(s3_folders, model_type, model_path_description,
     main_logger.info("\n\n---Computing mean raster to derive shared legend limits...")
     yearly_data_for_limits = []
 
-    for i, year in enumerate(cn.interval_end_years_annual[0:]):
+    for i, year in enumerate(cn.veg_outputs_years[0:]):
         s3_folder = s3_folders[i]
         parts = s3_folder.strip('/').split('/')
 
@@ -1041,7 +1046,7 @@ def map_gross(s3_folders, model_type, model_path_description,
     yearly_data_stack = []
     yearly_masked_data = []
 
-    for i, year in enumerate(cn.interval_end_years_annual[0:]):
+    for i, year in enumerate(cn.veg_outputs_years[0:]):
     # for i, year in enumerate(cn.interval_end_years_annual[0:2]): # For testing a specific year
     # for i, year in enumerate(cn.interval_end_years_annual[0:4]): # For testing a specific year
 
@@ -1140,7 +1145,7 @@ def map_gross(s3_folders, model_type, model_path_description,
             ax.set_ylim(extent[2], extent[3])
 
         # Legend for gross fluxes
-        create_unidirection_legend(fig, img, lower_lim_all_yrs, upper_lim_all_yrs,
+        create_unidirection_legend(fig, ax, img, lower_lim_all_yrs, upper_lim_all_yrs,
                                    title_text, tick_labels,
                                    year, colors_rgb, percentiles, main_logger,
                                    colorbar_height_multiplier=1.8, add_intermediate_ticks=True,
@@ -1164,7 +1169,7 @@ def map_gross(s3_folders, model_type, model_path_description,
         yearly_data_stack.append(data)
 
     # Creates gifs of timeseries
-    gif_base_name = f"veg_{pattern_segment_revised}__{cn.interval_end_years_annual[0]}_{cn.interval_end_years_annual[-1]}__v{cn.veg_model_version_underscore}"
+    gif_base_name = f"veg_{pattern_segment_revised}__{cn.veg_outputs_years[0]}_{cn.veg_outputs_years[-1]}__v{cn.veg_model_version_underscore}"
     create_gif(out_maps_for_gif, main_logger, output_gif_path=f"{local_gif_folder}/{gif_base_name}")
 
     ### Creates map of annual average
@@ -1191,7 +1196,7 @@ def map_gross(s3_folders, model_type, model_path_description,
         ax.set_ylim(extent[2], extent[3])
 
     # Legend for gross fluxes
-    create_unidirection_legend(fig, img, lower_lim_all_yrs, upper_lim_all_yrs,
+    create_unidirection_legend(fig, ax, img, lower_lim_all_yrs, upper_lim_all_yrs,
                                title_text, tick_labels,
                                'avg', colors_rgb, percentiles, main_logger,
                                colorbar_height_multiplier=1.8, add_intermediate_ticks=True,
@@ -1200,13 +1205,13 @@ def map_gross(s3_folders, model_type, model_path_description,
     remove_ticks(ax)
 
     # Saves the JPEG
-    core_jpeg_name_avg = f"veg_{pattern_segment_revised}__mean_{cn.interval_end_years_annual[0]}_{cn.interval_end_years_annual[-1]}__v{cn.veg_model_version_underscore}__{uu.timestr()[0:8]}"
+    core_jpeg_name_avg = f"veg_{pattern_segment_revised}__mean_{cn.veg_outputs_years[0]}_{cn.veg_outputs_years[-1]}__v{cn.veg_model_version_underscore}__{uu.timestr()[0:8]}"
     if bounding_box_description:
         core_jpeg_name_avg += f"_{bounding_box_description}"
 
     jpeg_path_avg = f"{local_jpeg_non_pres_folder}/{core_jpeg_name_avg}.jpeg"
     jpeg_for_pres_path_avg = f"{local_jpeg_pres_folder}/{core_jpeg_name_avg}__for_pres.jpeg"
-    save_pres_non_pres_jpegs(ax, jpeg_path_avg, jpeg_for_pres_path_avg, f'{cn.interval_end_years_annual[0]}-{cn.interval_end_years_annual[-1]}',
+    save_pres_non_pres_jpegs(ax, jpeg_path_avg, jpeg_for_pres_path_avg, f'{cn.veg_outputs_years[0]}-{cn.veg_outputs_years[-1]}',
                              cn.veg_pres_text, main_logger)
 
     ### Creates 9-panel map (one panel per year, legend on first panel only)
@@ -1223,13 +1228,13 @@ def map_gross(s3_folders, model_type, model_path_description,
         cbar_ax.text(0, 1.1, title_text, fontsize=cn.legend_fontsize, ha="left", va="bottom",
                      transform=cbar_ax.transAxes)
 
-    core_jpeg_name_nine = f"veg_{pattern_segment_revised}__9panel_{cn.interval_end_years_annual[0]}_{cn.interval_end_years_annual[-1]}__v{cn.veg_model_version_underscore}__{uu.timestr()[0:8]}"
+    core_jpeg_name_nine = f"veg_{pattern_segment_revised}__9panel_{cn.veg_outputs_years[0]}_{cn.veg_outputs_years[-1]}__v{cn.veg_model_version_underscore}__{uu.timestr()[0:8]}"
     if bounding_box_description:
         core_jpeg_name_nine += f"_{bounding_box_description}"
     nine_panel_jpeg = f"{local_jpeg_non_pres_folder}/{core_jpeg_name_nine}.jpeg"
 
     create_nine_panel_map(nine_panel_jpeg, yearly_masked_data, cmap, norm,
-                          raster_extent, country_shapefile, cn.interval_end_years_annual,
+                          raster_extent, country_shapefile, cn.veg_outputs_years,
                           bounding_box_proj, _legend_fn_gross, main_logger)
 
     series_end_time = time.time()
@@ -1333,7 +1338,7 @@ def create_nine_panel_map(nine_panel_jpeg_path, yearly_masked_data, cmap, norm,
         if idx == 0:
             legend_fn(ax, img)
 
-    year_range = f"{cn.interval_end_years_annual[0]}-{cn.interval_end_years_annual[-1]}"
+    year_range = f"{cn.veg_outputs_years[0]}-{cn.veg_outputs_years[-1]}"
     save_jpeg(nine_panel_jpeg_path, year_range, main_logger)
     plt.close()
 
