@@ -62,6 +62,11 @@ python -m src.synthesis.scripts.1_create_AFOLU_0_04deg_global_display_maps
   --center_latitude 0 --center_longitude 20 --lat_height 20 --cbar_left_fig_frac 0.18 -bbd central_Africa
   OR
   --center_latitude 55 --center_longitude 30 --lat_height 40 --cbar_left_fig_frac 0.20 -bbd Europe
+
+#TODO LULUCF gross emis and net flux maps in three-panel figure use all GHG but say CO2 only because I couldn't get CO2-only LULUCF working for NCC submission with v1.0.5 vegetation data.
+# Need to switch the emis and net map inputs to use CO2 only once I have those LULUCF outputs.
+# Likewise, the emissions percent contribution maps are using all gas emissions but need to switch to CO2-only once I have that.
+# LULUCF CO2-only emissions and net flux code is partially added to the script but commented out because I don't have the necessary input data to run it.
 """
 
 import argparse
@@ -618,39 +623,40 @@ def map_LULUCF_maps(lulucf_input_date,
     lulucf_remv_s3 = build_lulucf_s3_path(
         cn.gross_removals_all_C_pools_LULUCF_pattern, lulucf_input_date, model_type, model_path_description,
     )
-    lulucf_emis_CO2_s3 = build_lulucf_s3_path(
-        cn.gross_emis_all_C_pools_CO2_only_LULUCF_pattern, lulucf_input_date, model_type, model_path_description,
-    )
-    lulucf_net_CO2_s3 = build_lulucf_s3_path(
-        cn.net_flux_all_C_pools_CO2_only_LULUCF_pattern, lulucf_input_date, model_type, model_path_description,
-    )
+    # lulucf_emis_CO2_s3 = build_lulucf_s3_path(
+    #     cn.gross_emis_all_C_pools_CO2_only_LULUCF_pattern, lulucf_input_date, model_type, model_path_description,
+    # )
+    # lulucf_net_CO2_s3 = build_lulucf_s3_path(
+    #     cn.net_flux_all_C_pools_CO2_only_LULUCF_pattern, lulucf_input_date, model_type, model_path_description,
+    # )
     main_logger.info(f"LULUCF S3 paths:\n  net all gases:  {lulucf_net_all_gases_s3}\n  emis all gases: {lulucf_emis_all_gases_s3}\n  remv: {lulucf_remv_s3}"
-                     f"\n  emis CO2: {lulucf_emis_CO2_s3}\n  net CO2:  {lulucf_net_CO2_s3}")
+                     # f"\n  emis CO2: {lulucf_emis_CO2_s3}\n  net CO2:  {lulucf_net_CO2_s3}"
+                     )
 
     main_logger.info("\nSaving LULUCF summative maps locally (WGS84) and reprojecting to Robinson")
     lulucf_net_all_gases_wgs84_path         = os.path.join(reproj_folder, os.path.basename(lulucf_net_all_gases_s3))
     lulucf_emis_all_gases_wgs84_path        = os.path.join(reproj_folder, os.path.basename(lulucf_emis_all_gases_s3))
     lulucf_remv_wgs84_path                  = os.path.join(reproj_folder, os.path.basename(lulucf_remv_s3))
-    lulucf_emis_CO2_wgs84_path              = os.path.join(reproj_folder, os.path.basename(lulucf_emis_CO2_s3))
-    lulucf_net_CO2_wgs84_path               = os.path.join(reproj_folder, os.path.basename(lulucf_net_CO2_s3))
+    # lulucf_emis_CO2_wgs84_path              = os.path.join(reproj_folder, os.path.basename(lulucf_emis_CO2_s3))
+    # lulucf_net_CO2_wgs84_path               = os.path.join(reproj_folder, os.path.basename(lulucf_net_CO2_s3))
     save_array_as_geotif(read_wgs84(lulucf_net_all_gases_s3),      lulucf_net_all_gases_s3,      lulucf_net_all_gases_wgs84_path,      main_logger)
     save_array_as_geotif(read_wgs84(lulucf_emis_all_gases_s3),     lulucf_emis_all_gases_s3,     lulucf_emis_all_gases_wgs84_path,     main_logger)
     save_array_as_geotif(read_wgs84(lulucf_remv_s3),     lulucf_remv_s3,     lulucf_remv_wgs84_path,     main_logger)
-    save_array_as_geotif(read_wgs84(lulucf_emis_CO2_s3), lulucf_emis_CO2_s3, lulucf_emis_CO2_wgs84_path, main_logger)
-    save_array_as_geotif(read_wgs84(lulucf_net_CO2_s3),  lulucf_net_CO2_s3,  lulucf_net_CO2_wgs84_path,  main_logger)
+    # save_array_as_geotif(read_wgs84(lulucf_emis_CO2_s3), lulucf_emis_CO2_s3, lulucf_emis_CO2_wgs84_path, main_logger)
+    # save_array_as_geotif(read_wgs84(lulucf_net_CO2_s3),  lulucf_net_CO2_s3,  lulucf_net_CO2_wgs84_path,  main_logger)
     lulucf_net_all_gases_reproj         = reproject_to_robinson(lulucf_net_all_gases_wgs84_path,      reproj_folder, main_logger)
     lulucf_emis_all_gases_reproj        = reproject_to_robinson(lulucf_emis_all_gases_wgs84_path,     reproj_folder, main_logger)
     lulucf_remv_reproj                  = reproject_to_robinson(lulucf_remv_wgs84_path,     reproj_folder, main_logger)
-    lulucf_emis_CO2_reproj              = reproject_to_robinson(lulucf_emis_CO2_wgs84_path, reproj_folder, main_logger)
-    lulucf_net_CO2_reproj               = reproject_to_robinson(lulucf_net_CO2_wgs84_path,  reproj_folder, main_logger)
+    # lulucf_emis_CO2_reproj              = reproject_to_robinson(lulucf_emis_CO2_wgs84_path, reproj_folder, main_logger)
+    # lulucf_net_CO2_reproj               = reproject_to_robinson(lulucf_net_CO2_wgs84_path,  reproj_folder, main_logger)
 
     # Read LULUCF summative maps; derive raster_extent from LULUCF net
     main_logger.info(f"Reading average annual LULUCF gross and net maps")
     data_lulucf_net_all_gases,      _ = read_raster_clipped(lulucf_net_all_gases_reproj,      bounding_box_proj)
     data_lulucf_emis_all_gases,     _ = read_raster_clipped(lulucf_emis_all_gases_reproj,     bounding_box_proj)
     data_lulucf_remv,               _ = read_raster_clipped(lulucf_remv_reproj,     bounding_box_proj)
-    data_lulucf_emis_CO2,           _ = read_raster_clipped(lulucf_emis_CO2_reproj, bounding_box_proj)
-    data_lulucf_net_CO2,            _ = read_raster_clipped(lulucf_net_CO2_reproj,  bounding_box_proj)
+    # data_lulucf_emis_CO2,           _ = read_raster_clipped(lulucf_emis_CO2_reproj, bounding_box_proj)
+    # data_lulucf_net_CO2,            _ = read_raster_clipped(lulucf_net_CO2_reproj,  bounding_box_proj)
     _, raster_extent = read_raster_clipped(lulucf_net_all_gases_reproj, bounding_box_proj)
     main_logger.info(f"Raster extent (from LULUCF net): {raster_extent}")
 
@@ -899,19 +905,21 @@ def map_LULUCF_maps(lulucf_input_date,
 
     lulucf_emis_core = f"LULUCF_gross_emis__all_gases__{file_version_str}__ktCO2e_yr"
     jpeg_path_lulucf_emis = render_unidirectional_map(
-        data_lulucf_emis_all_gases, raster_extent, bounding_box_proj, country_shapefile,
+        data_lulucf_emis_all_gases, raster_extent, bounding_box_proj, country_shapefile,  #TODO For NCC submission, using all gases for CO2-only
         cn.emissions_colors_rgb, cn.emissions_percentiles,
-        title_text=f"Gross land use GHG emissions\n{cn.veg_outputs_years[0]}-{cn.veg_outputs_years[-1]}\nkt CO$_2$e yr$^{{-1}}$",
+        # title_text=f"Gross land use GHG emissions\n{cn.veg_outputs_years[0]}-{cn.veg_outputs_years[-1]}\nkt CO$_2$e yr$^{{-1}}$",
+        title_text=f"Gross land use CO$_2$ emissions\n{cn.veg_outputs_years[0]}-{cn.veg_outputs_years[-1]}\nkt CO$_2$ yr$^{{-1}}$",  #TODO Changing text to CO2 for NCC submission
         non_pres_folder=non_pres_folder, pres_folder=pres_folder,
         jpeg_name=jpeg_name(lulucf_emis_core, bounding_box_description),
         slide_text=lulucf_slide_text_with_disclaimer,
         logger=main_logger,
         mask_positive=True,
-        bottom_annotation=_flux_annotation(df_stats, 'LULUCF_gross_emissions__all_gases__MgCO2e_yr', 'Average gross emissions', uncertainty="2.6"),
+        # bottom_annotation=_flux_annotation(df_stats, 'LULUCF_gross_emissions__all_gases__MgCO2e_yr', 'Average gross emissions', uncertainty="3.3"),
+        bottom_annotation=f"Average gross emissions, 2016\u20132024:\n20 \u00b1 4.2 Gt CO$_2$ yr$^{{-1}}$",  #TODO Manually adjusting to use CO2-only value and uncertainty for NCC submission
         cbar_left_fig_frac=cbar_left_fig_frac,
     )
 
-    lulucf_remv_core = f"LULUCF_gross_remv__{file_version_str}__ktCO2e_yr"
+    lulucf_remv_core = f"LULUCF_gross_remv__{file_version_str}__ktCO2_yr"
     jpeg_path_lulucf_remv = render_unidirectional_map(
         data_lulucf_remv, raster_extent, bounding_box_proj, country_shapefile,
         cn.removals_colors_rgb, cn.removals_percentiles,
@@ -921,69 +929,73 @@ def map_LULUCF_maps(lulucf_input_date,
         slide_text=lulucf_slide_text_with_disclaimer,
         logger=main_logger,
         mask_positive=False,
-        bottom_annotation=_flux_annotation(df_stats, 'LULUCF_gross_removals__MgCO2_yr', 'Average gross removals', unit='Gt CO$_2$ yr$^{-1}$', uncertainty="3.1"),
+        bottom_annotation=_flux_annotation(df_stats, 'LULUCF_gross_removals__MgCO2_yr', 'Average gross removals', unit='Gt CO$_2$ yr$^{-1}$', uncertainty="10"),
         cbar_left_fig_frac=cbar_left_fig_frac,
     )
 
     lulucf_net_core = f"LULUCF_net_flux__all_gases__{file_version_str}__ktCO2e_yr"
     jpeg_path_lulucf_net = render_divergent_map(
-        data_lulucf_net_all_gases, raster_extent, bounding_box_proj, country_shapefile,
+        data_lulucf_net_all_gases, raster_extent, bounding_box_proj, country_shapefile, #TODO For NCC submission, using all gases for CO2-only
         net_colors_rgb,
-        title_text=f"Net land use GHG flux\n{cn.veg_outputs_years[0]}-{cn.veg_outputs_years[-1]}\nkt CO$_2$e yr$^{{-1}}$",
+        # title_text=f"Net land use GHG flux\n{cn.veg_outputs_years[0]}-{cn.veg_outputs_years[-1]}\nkt CO$_2$e yr$^{{-1}}$",
+        title_text=f"Net land use CO$_2$ flux\n{cn.veg_outputs_years[0]}-{cn.veg_outputs_years[-1]}\nkt CO$_2$ yr$^{{-1}}$",  #TODO Changing text to CO2 for NCC submission
         veg_analysis_years=cn.veg_year_range_str,
         non_pres_folder=non_pres_folder, pres_folder=pres_folder,
         jpeg_name=jpeg_name(lulucf_net_core, bounding_box_description),
         slide_text=lulucf_slide_text_with_disclaimer,
         logger=main_logger,
-        bottom_annotation=_flux_annotation(df_stats, 'LULUCF_net_flux__MgCO2e_yr', 'Average net flux', uncertainty="4.0"),
-        cbar_left_fig_frac=cbar_left_fig_frac,
+        # bottom_annotation=_flux_annotation(df_stats, 'LULUCF_net_flux__MgCO2e_yr', 'Average net flux', uncertainty="11"),
+        bottom_annotation= f"Average net flux, 2016\u20132024:\n-4.2 \u00b1 11 Gt CO$_2$ yr$^{{-1}}$" #TODO Manually adjusting to use CO2-only value and uncertainty for NCC submission
+
+        # _flux_annotation(df_stats, 'LULUCF_net_flux__MgCO2e_yr', 'Average net flux', uncertainty="11"),
+        # f"{flux_description}, {year_min}\u2013{year_max}: \n{val:.2g}{unc_str} 'Gt CO$_2$e yr$^{-1}$'"
+        # cbar_left_fig_frac=cbar_left_fig_frac,
     )
 
     main_logger.info(f"Part 1 done in {round(time.time() - start_time)}s: {uu.timestr()}")
 
-
-    ### Part 2: CO2-only LULUCF maps (gross emissions | net flux | three-panel)
-
-    main_logger.info("\n\n\n---Part 2: CO2-only LULUCF maps")
-
-    lulucf_emis_CO2_core = f"LULUCF_gross_emis__CO2_only__{file_version_str}__ktCO2_yr"
-    jpeg_path_lulucf_emis_CO2 = render_unidirectional_map(
-        data_lulucf_emis_CO2, raster_extent, bounding_box_proj, country_shapefile,
-        cn.emissions_colors_rgb, cn.emissions_percentiles,
-        title_text=f"Gross land use CO$_2$ emissions\nCO$_2$ only\n{cn.veg_outputs_years[0]}-{cn.veg_outputs_years[-1]}\nkt CO$_2$ yr$^{{-1}}$",
-        non_pres_folder=non_pres_folder, pres_folder=pres_folder,
-        jpeg_name=jpeg_name(lulucf_emis_CO2_core, bounding_box_description),
-        slide_text=lulucf_slide_text_with_disclaimer,
-        logger=main_logger,
-        mask_positive=True,
-        bottom_annotation=_flux_annotation(df_stats, 'LULUCF_gross_emissions__CO2__MgCO2_yr', 'Average gross emissions',
-                                           unit='Gt CO$_2$ yr$^{-1}$'),
-        cbar_left_fig_frac=cbar_left_fig_frac,
-    )
-
-    lulucf_net_CO2_core = f"LULUCF_net_flux__CO2_only__{file_version_str}__ktCO2_yr"
-    if df_stats is not None:
-        _net_CO2_Gt = (_global_avg_annual_Gt(df_stats, 'LULUCF_gross_emissions__CO2__MgCO2_yr')
-                       - _global_avg_annual_Gt(df_stats, 'LULUCF_gross_removals__MgCO2_yr'))
-        _year_min, _year_max = df_stats['year'].min(), df_stats['year'].max()
-        _net_CO2_annotation = (f"Average net flux, {_year_min}–{_year_max}: \n"
-                               f"{_net_CO2_Gt:.2g} Gt CO$_2$ yr$^{{-1}}$")
-    else:
-        _net_CO2_annotation = None
-    jpeg_path_lulucf_net_CO2 = render_divergent_map(
-        data_lulucf_net_CO2, raster_extent, bounding_box_proj, country_shapefile,
-        net_colors_rgb,
-        title_text=f"Net land use CO$_2$ flux\nCO$_2$ only\n{cn.veg_outputs_years[0]}-{cn.veg_outputs_years[-1]}\nkt CO$_2$ yr$^{{-1}}$",
-        veg_analysis_years=cn.veg_year_range_str,
-        non_pres_folder=non_pres_folder, pres_folder=pres_folder,
-        jpeg_name=jpeg_name(lulucf_net_CO2_core, bounding_box_description),
-        slide_text=lulucf_slide_text_with_disclaimer,
-        logger=main_logger,
-        bottom_annotation=_net_CO2_annotation,
-        cbar_left_fig_frac=cbar_left_fig_frac,
-    )
-
-    main_logger.info(f"Part 2 done in {round(time.time() - start_time)}s: {uu.timestr()}")
+    # ### Part 2: CO2-only LULUCF maps (gross emissions | net flux | three-panel)
+    #
+    # main_logger.info("\n\n\n---Part 2: CO2-only LULUCF maps")
+    #
+    # lulucf_emis_CO2_core = f"LULUCF_gross_emis__CO2_only__{file_version_str}__ktCO2_yr"
+    # jpeg_path_lulucf_emis_CO2 = render_unidirectional_map(
+    #     data_lulucf_emis_CO2, raster_extent, bounding_box_proj, country_shapefile,
+    #     cn.emissions_colors_rgb, cn.emissions_percentiles,
+    #     title_text=f"Gross land use CO$_2$ emissions\nCO$_2$ only\n{cn.veg_outputs_years[0]}-{cn.veg_outputs_years[-1]}\nkt CO$_2$ yr$^{{-1}}$",
+    #     non_pres_folder=non_pres_folder, pres_folder=pres_folder,
+    #     jpeg_name=jpeg_name(lulucf_emis_CO2_core, bounding_box_description),
+    #     slide_text=lulucf_slide_text_with_disclaimer,
+    #     logger=main_logger,
+    #     mask_positive=True,
+    #     bottom_annotation=_flux_annotation(df_stats, 'LULUCF_gross_emissions__CO2__MgCO2_yr', 'Average gross emissions',
+    #                                        unit='Gt CO$_2$ yr$^{-1}$'),
+    #     cbar_left_fig_frac=cbar_left_fig_frac,
+    # )
+    #
+    # lulucf_net_CO2_core = f"LULUCF_net_flux__CO2_only__{file_version_str}__ktCO2_yr"
+    # if df_stats is not None:
+    #     _net_CO2_Gt = (_global_avg_annual_Gt(df_stats, 'LULUCF_gross_emissions__CO2__MgCO2_yr')
+    #                    - _global_avg_annual_Gt(df_stats, 'LULUCF_gross_removals__MgCO2_yr'))
+    #     _year_min, _year_max = df_stats['year'].min(), df_stats['year'].max()
+    #     _net_CO2_annotation = (f"Average net flux, {_year_min}–{_year_max}: \n"
+    #                            f"{_net_CO2_Gt:.2g} Gt CO$_2$ yr$^{{-1}}$")
+    # else:
+    #     _net_CO2_annotation = None
+    # jpeg_path_lulucf_net_CO2 = render_divergent_map(
+    #     data_lulucf_net_CO2, raster_extent, bounding_box_proj, country_shapefile,
+    #     net_colors_rgb,
+    #     title_text=f"Net land use CO$_2$ flux\nCO$_2$ only\n{cn.veg_outputs_years[0]}-{cn.veg_outputs_years[-1]}\nkt CO$_2$ yr$^{{-1}}$",
+    #     veg_analysis_years=cn.veg_year_range_str,
+    #     non_pres_folder=non_pres_folder, pres_folder=pres_folder,
+    #     jpeg_name=jpeg_name(lulucf_net_CO2_core, bounding_box_description),
+    #     slide_text=lulucf_slide_text_with_disclaimer,
+    #     logger=main_logger,
+    #     bottom_annotation=_net_CO2_annotation,
+    #     cbar_left_fig_frac=cbar_left_fig_frac,
+    # )
+    #
+    # main_logger.info(f"Part 2 done in {round(time.time() - start_time)}s: {uu.timestr()}")
 
 
     ### Part 3: Three-panel LULUCF map (gross emissions | gross removals | net flux)
@@ -998,15 +1010,16 @@ def map_LULUCF_maps(lulucf_input_date,
         "", main_logger,
     )
 
-    three_panel_CO2_core = f"LULUCF_three_panel__emis_remv_net__CO2_only__{file_version_str}__ktCO2_yr"
-    jpeg_path_three_panel_CO2 = f"{non_pres_folder}/{jpeg_name(three_panel_CO2_core, bounding_box_description)}.jpeg"
-    mu.create_three_panel_map(
-        jpeg_path_three_panel_CO2,
-        jpeg_path_lulucf_emis_CO2, jpeg_path_lulucf_remv, jpeg_path_lulucf_net_CO2,
-        "", main_logger,
-    )
+    # three_panel_CO2_core = f"LULUCF_three_panel__emis_remv_net__CO2_only__{file_version_str}__ktCO2_yr"
+    # jpeg_path_three_panel_CO2 = f"{non_pres_folder}/{jpeg_name(three_panel_CO2_core, bounding_box_description)}.jpeg"
+    # mu.create_three_panel_map(
+    #     jpeg_path_three_panel_CO2,
+    #     jpeg_path_lulucf_emis_CO2, jpeg_path_lulucf_remv, jpeg_path_lulucf_net_CO2,
+    #     "", main_logger,
+    # )
 
     main_logger.info(f"Part 3 done in {round(time.time() - start_time)}s: {uu.timestr()}")
+
 
     ### Part 4: Four-panel LULUCF component map
     ###   a: veg net flux

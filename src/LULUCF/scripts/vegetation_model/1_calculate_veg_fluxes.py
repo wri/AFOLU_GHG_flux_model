@@ -46,12 +46,13 @@ which is the situation for large analyses, obviously.
 https://app.asana.com/1/25496124013636/task/1206230383901961/comment/1210641504248464?focus=true
 
 #TODO update 1km drivers to correct year. Currently using through 2023. (But this would also mean changing it for zonal stats, including organic soil and mineral soil zstats. So, need to think through that.)
-#TODO Migrate inputs and outputs to new lcl bucket
+#TODO Migrate inputs and outputs to new GNW land-researcher s3 account
 #TODO Update through 2025 with Peter's new data
 #TODO Add adaptive scaling so workers shut down as they are no longer needed (as in summative LULUCF script, added in Claude session 'LULUCF 30-m outputs script')
 #TODO Set storage class to cheaper type when uploading outputs   aws s3 cp <src> <dst> --storage-class INTELLIGENT_TIERING
 #TODO Mel Update mangrove branches with 2015-2020 data only and use new NoData vs. 0 convention (discuss with David before implementing)
 #TODO Review AI audit of repo from Craig Mills (Slack) for any other issues to address
+#TODO Ask Claude if the logs will be complete or cut off because they are too long and if I need to save information about task timings (including steps within tasks) another way. This would also be affected by scaling down the cluster as tasks finish; workers' logs may be lost if they are shut down too quickly.
 """
 
 import argparse

@@ -74,6 +74,14 @@ Full run (150 workers based on discussion with Claude session 'LULUCF 30-m outpu
 python -m src.utilities.create_cluster -n 150 -t 1 -m 128 -i 360 --on_demand -cn LULUCF_summation
 python -m src.LULUCF.scripts.synthesis.1_LULUCF_flux_summation -cn LULUCF_summation -mt standard --no_1x1 -mpd global -cshp s3://gfw2-data/climate/AFOLU_flux_model/fishnet_1x1deg/20250429/fishnet_GADM41_1x1deg__spatial_join_intersect__20250428__center_in.shp --veg_date 20260130 --veg_mpd global --soc_date 20260611 --soc_mpd global --create_zarr --log_note "LULUCF v1.0.0 fluxes with CO2-only emissions and net flux (5 output vars): veg v1.0.5 + SOC v1.0.1 + org soil v1.0.1, 2016-2024."
 
+#TODO Global run on 2026-12-15 didn't keep tile (task) timings well. Had Claude change code to record timings better after the global run but I haven't tested it. Need to check whether tile timings are useful at scale now.
+Tile logging should look like `Timing for 38 chunks: P1=1073s  P2=2341s  P3=347s  peak_mem=54.59GB` in the main log, not worker log, under the new arrangement.
+
+#TODO Global run on 2026-12-15: CO2-only LULUCF emissions and net flux used 0 instead of NoData. More importantly, pixels with NoData for vegetation and a value for mineral soil were getting 0s.
+Claude said that problem was with the vegetation model output and not something that could be fixed in this script.
+Ultimately, I didn't use results from this 2026-12-15 rerun because the vegetation data wasn't being combined correctly with soil data.
+Need to confirm this is right using the next vegetation model run.
+
 #TODO I had to modify this code a bit to make it backward compatible with the v1.0.5 veg outputs (e.g., s3 paths). TODOs in code.
 #TODO Include output for total carbon density (vegetation + soil) (need to use different SOC blocks for different vegetation years)
 #TODO Figure out why LULUCF chunk stats emissions and the emissions from the zonal stats-based LULUCF table don't match by 0.024 Gt CO2/yr, as described in https://app.asana.com/1/25496124013636/task/1215782176192854/comment/1215782176192873?focus=true
