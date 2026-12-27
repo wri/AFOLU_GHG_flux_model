@@ -254,6 +254,7 @@ def create_df(coord_dict, state_node_df, merge_keys, tile_id, flux_type, main_lo
     df_with_areas.loc[df_with_areas["analysis_layer"].str.contains("_co2_Mg_CO2", na=False), "gas"] = "CO2"  # Organic soil CO2-only (burned_co2, drained_co2)
     df_with_areas.loc[df_with_areas["analysis_layer"].str.contains("_total_Mg_CO2e", na=False), "gas"] = "all gases"  # Organic soil all gases (burned_total, drained_total)
 
+
     # Replaces the year index with the actual reporting year (differs for vegetation and SOC)
     if flux_type == "vegetation":
         df_with_areas['year'] = df_with_areas['year'] + cn.veg_outputs_years[0]

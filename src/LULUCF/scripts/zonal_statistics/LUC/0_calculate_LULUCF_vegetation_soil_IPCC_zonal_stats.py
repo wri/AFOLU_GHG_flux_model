@@ -8,20 +8,11 @@ Contextual layers are also filters: flox drops any pixel whose value in a groupi
 So totals only match the old script when the default contextual layers are used. Runs with other -cl selections can have
 different totals for the same analysis layer.
 
-Total area by IPCC class, country, etc. (all pixels whether or not they have flux) is calculated by a separate script:
-    0_calculate_IPCC_class_area_zonal_stats.py
+Total area by IPCC class, country, etc. (all pixels whether or not they have flux) is calculated by a separate script: 0_calculate_IPCC_class_area_zonal_stats.py
 
 ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
 Run from /mnt/c/GIS/git/AFOLU_GHG_flux_model
-
-10x10:
-python -m src.utilities.create_cluster -n 10 -m 128 -cn IPCC_flux_zonal_stats --zonal_stats
-python -m src.LULUCF.scripts.zonal_statistics.LUC.0_calculate_LULUCF_vegetation_soil_IPCC_zonal_stats -cn IPCC_flux_zonal_stats -bb 100 10 110 20 -zd 20N_100W
-
-Central and East Africa (8 10x10 tiles):
-python -m src.utilities.create_cluster -n 25 -m 32 -cn IPCC_flux_zonal_stats__Central_Africa --zonal_stats
-python -m src.LULUCF.scripts.zonal_statistics.LUC.0_calculate_LULUCF_vegetation_soil_IPCC_zonal_stats -cn IPCC_flux_zonal_stats__Central_Africa -bb 13 -14 44 -3 -zd Central_Africa
 
 Sweden:
 python -m src.utilities.create_cluster -n 15 -m 32 -cn IPCC_flux_zonal_stats__Sweden --zonal_stats
@@ -31,23 +22,19 @@ EU27 (30 10x10 tiles):
 python -m src.utilities.create_cluster -n 50 -m 32 -cn IPCC_flux_zonal_stats__EU27 --zonal_stats
 python -m src.LULUCF.scripts.zonal_statistics.LUC.0_calculate_LULUCF_vegetation_soil_IPCC_zonal_stats -cn IPCC_flux_zonal_stats__EU27 -bb -11 34 35 71 -zd EU27 -d vegetation mineral_soil organic_soil -g CO2 all_gases
 
-Global run:
-python -m src.utilities.create_cluster -n 25 -m 64 -cn IPCC_flux_zonal_stats__global --zonal_stats
-python -m src.LULUCF.scripts.zonal_statistics.LUC.0_calculate_LULUCF_vegetation_soil_IPCC_zonal_stats -cn IPCC_flux_zonal_stats__global -zd global --log_note "Zonal stats for IPCC land use model v1.0.0."
+Uruguay:
+python -m src.utilities.create_cluster -n 10 -m 64 -cn IPCC_flux_zonal_stats__CO2_only__Uruguay --zonal_stats
+python -m src.LULUCF.scripts.zonal_statistics.LUC.0_calculate_LULUCF_vegetation_soil_IPCC_zonal_stats -cn IPCC_flux_zonal_stats__CO2_only__Uruguay -bb -60 -35 -53 -30 -zd URY -d vegetation mineral_soil organic_soil -g CO2 -f emissions removals
 
-global_south
-python -m src.utilities.create_cluster -n 25 -m 64 -cn IPCC_flux_zonal_stats__global_south --zonal_stats
-python -m src.LULUCF.scripts.zonal_statistics.LUC.0_calculate_LULUCF_vegetation_soil_IPCC_zonal_stats -cn IPCC_flux_zonal_stats__global_south --tile_ids_file /mnt/c/GIS/AFOLU_flux_model/land_use/global_south.txt -zd global --log_note "Zonal stats for IPCC land use model v1.0.0."
-
-global_north
-python -m src.utilities.create_cluster -n 25 -m 64 -cn IPCC_flux_zonal_stats__global_north --zonal_stats
-python -m src.LULUCF.scripts.zonal_statistics.LUC.0_calculate_LULUCF_vegetation_soil_IPCC_zonal_stats -cn IPCC_flux_zonal_stats__global_north --tile_ids_file /mnt/c/GIS/AFOLU_flux_model/land_use/global_north.txt -zd global --log_note "Zonal stats for IPCC land use model v1.0.0."
+Global:
+python -m src.utilities.create_cluster -n 25 -m 64 -cn IPCC_flux_zonal_stats__CO2_only__global --zonal_stats
+python -m src.LULUCF.scripts.zonal_statistics.LUC.0_calculate_LULUCF_vegetation_soil_IPCC_zonal_stats -cn IPCC_flux_zonal_stats__CO2_only__global -d vegetation mineral_soil organic_soil -g CO2 -f emissions removals -zd ipcc_flux__CO2_only__global --log_note "Zonal stats for IPCC land use model v1.0.0, CO2 only"
 
 Notes:
-    - Took 5 minutes to run for 10x10 degree area (00N_110E) with 25 workers (17 credits, $1).
-        Analysis layers = LULUCF emissions, LULUCF removals, and LULUCF net flux, vegetation net flux, pixel area
-        Contextual layers = IPCC class, node, change and summary, land state node, continent/ecozone, primary/IFL
-    - Toook 19 minutes to run for Central Africa (8 tiles) with 50 workers (128 credits, $7)
+    - Took 13 minutes to run for Uruguay (< 10x10 degree tile) with 10 workers (18 credits, $1)
+    - Took 20 minutes to run for Sweden (4 10x10 degree tiles) with 15 workers (21 credits, $1.22)
+    - Took 2 hours and 10 minutes to run for EU27 (30 10x10 degree tiles) with 50 workers (432 credits, $$25.52)
+    - Took 21 hours to run globally (356 degree tile) with 25 workers (4246 credits, $251)
 
 Selecting analysis and contextual layers (defaults are set in the Run settings block):
     -d  / --datasets            LULUCF, vegetation, mineral_soil, organic_soil     (default: all)
@@ -69,6 +56,10 @@ Selecting analysis and contextual layers (defaults are set in the Run settings b
         ... -d mineral_soil organic_soil -zd soils
         # Protected areas, Indigenous lands and KBAs with country and IPCC class (totals can differ from default runs; see above)
         ... -cl adm0 IPCC_class WDPA landmark KBA -zd protected_areas
+
+TODO:
+- Update local output path and add s3 upload step
+- Update soil so its calculates once per inventory period using contextual strata at start of interval rather than caculating once per year?
 """
 
 import argparse
@@ -286,12 +277,13 @@ def get_analysis_layer_config():
 
     return [
         # LULUCF totals
-        {"dataset": "LULUCF", "flux": "emissions", "gases": ["CO2"],           "names": lulucf_names(cn.gross_emis_all_C_pools_CO2_only_pattern, "gross_emis_all_C_pools_CO2_only_LULUCF_pattern")},
-        {"dataset": "LULUCF", "flux": "emissions", "gases": ["non_CO2"],       "names": lulucf_names(cn.gross_emis_all_C_pools_non_CO2_only_pattern, "gross_emis_all_C_pools_non_CO2_only_LULUCF_pattern")},
+        #{"dataset": "LULUCF", "flux": "emissions", "gases": ["CO2"],           "names": lulucf_names(cn.gross_emis_all_C_pools_CO2_only_pattern, "gross_emis_all_C_pools_CO2_only_LULUCF_pattern")},
+        #{"dataset": "LULUCF", "flux": "emissions", "gases": ["non_CO2"],       "names": lulucf_names(cn.gross_emis_all_C_pools_non_CO2_only_pattern, "gross_emis_all_C_pools_non_CO2_only_LULUCF_pattern")},
         {"dataset": "LULUCF", "flux": "emissions", "gases": ["all_gases"],     "names": lulucf_names(cn.gross_emis_all_C_pools_all_gases_pattern, "gross_emis_all_C_pools_all_gases_LULUCF_pattern")},
         {"dataset": "LULUCF", "flux": "removals",  "gases": co2_is_all_gases,  "names": lulucf_names(cn.gross_removals_all_C_pools_pattern, "gross_removals_all_C_pools_LULUCF_pattern")},
-        {"dataset": "LULUCF", "flux": "netflux",   "gases": ["CO2"],           "names": lulucf_names(cn.net_flux_all_C_pools_CO2_only_pattern, "net_flux_all_C_pools_CO2_only_LULUCF_pattern")},
+        #{"dataset": "LULUCF", "flux": "netflux",   "gases": ["CO2"],           "names": lulucf_names(cn.net_flux_all_C_pools_CO2_only_pattern, "net_flux_all_C_pools_CO2_only_LULUCF_pattern")},
         {"dataset": "LULUCF", "flux": "netflux",   "gases": ["all_gases"],     "names": lulucf_names(cn.net_flux_all_C_pools_all_gases_pattern, "net_flux_all_C_pools_all_gases_LULUCF_pattern")},
+        #TODO: LULUCF zarr only contains all_gases
 
         # Vegetation
         {"dataset": "vegetation", "flux": "emissions", "gases": ["CO2"],          "names": [with_units(cn.gross_emis_all_C_pools_CO2_only_pattern)]},
@@ -302,16 +294,16 @@ def get_analysis_layer_config():
         {"dataset": "vegetation", "flux": "netflux",   "gases": ["all_gases"],    "names": [with_units(cn.net_flux_all_C_pools_all_gases_pattern)]},
 
         # Mineral soil (CO2 only)
-        # {"dataset": "mineral_soil", "flux": "emissions", "gases": co2_is_all_gases, "names": [with_units(cn.SOC_loss_min_soil_extent_pattern)]},
-        # {"dataset": "mineral_soil", "flux": "removals",  "gases": co2_is_all_gases, "names": [with_units(cn.SOC_gain_min_soil_extent_pattern)]},
+        {"dataset": "mineral_soil", "flux": "emissions", "gases": co2_is_all_gases, "names": [with_units(cn.SOC_loss_min_soil_extent_pattern)]},
+        {"dataset": "mineral_soil", "flux": "removals",  "gases": co2_is_all_gases, "names": [with_units(cn.SOC_gain_min_soil_extent_pattern)]},
         {"dataset": "mineral_soil", "flux": "netflux",   "gases": co2_is_all_gases, "names": [with_units(cn.SOC_net_min_soil_extent_pattern)]},
-        #TODO: Uncomment min soil gain/loss
 
-        # Organic soil (emissions only). Names already include units.
-        {"dataset": "organic_soil", "flux": "emissions", "gases": ["CO2"],       "names": ["burned_co2_Mg_CO2_ha_yr"],     "output_name": "organic_soil_burned_co2_Mg_CO2_ha_yr"},
-        {"dataset": "organic_soil", "flux": "emissions", "gases": ["CO2"],       "names": ["drained_co2_Mg_CO2_ha_yr"],    "output_name": "organic_soil_drained_co2_Mg_CO2_ha_yr"},
-        {"dataset": "organic_soil", "flux": "emissions", "gases": ["all_gases"], "names": ["burned_total_Mg_CO2e_ha_yr"],  "output_name": "organic_soil_burned_total_Mg_CO2e_ha_yr"},
-        {"dataset": "organic_soil", "flux": "emissions", "gases": ["all_gases"], "names": ["drained_total_Mg_CO2e_ha_yr"], "output_name": "organic_soil_drained_total_Mg_CO2e_ha_yr"},
+        # Organic soil (emissions only).
+        {"dataset": "organic_soil", "flux": "emissions", "gases": ["CO2"],       "names": ["burned_co2_Mg_CO2_ha_yr"],          "output_name": "organic_soil_burned_co2_Mg_CO2_ha_yr"},
+        {"dataset": "organic_soil", "flux": "emissions", "gases": ["CO2"],       "names": ["drained_co2_Mg_CO2_ha_yr"],         "output_name": "organic_soil_drained_co2_Mg_CO2_ha_yr"},
+        {"dataset": "organic_soil", "flux": "emissions", "gases": ["CO2"],       "names": ["drained_co2_offsite_Mg_CO2_ha_yr"], "output_name": "organic_soil_drained_co2_offsite_Mg_CO2_ha_yr"},
+        {"dataset": "organic_soil", "flux": "emissions", "gases": ["all_gases"], "names": ["burned_total_Mg_CO2e_ha_yr"],       "output_name": "organic_soil_burned_total_Mg_CO2e_ha_yr"},
+        {"dataset": "organic_soil", "flux": "emissions", "gases": ["all_gases"], "names": ["drained_total_Mg_CO2e_ha_yr"],      "output_name": "organic_soil_drained_total_Mg_CO2e_ha_yr"},
     ]
 
 
@@ -1114,16 +1106,10 @@ if __name__ == "__main__":
     parser.add_argument("-ln", "--log_note")
 
     # Analysis and contextual layer selection
-    parser.add_argument("-d", "--datasets", nargs="+", choices=DATASET_OPTIONS, default=DATASET_OPTIONS,
-                        help=f"Dataset(s) to run zonal stats on. Options: {', '.join(DATASET_OPTIONS)}. Default: all")
-    parser.add_argument("-g", "--gases", nargs="+", choices=GAS_OPTIONS, default=GAS_OPTIONS,
-                        help=f"Gas(es) to include. Options: {', '.join(GAS_OPTIONS)}. Default: all. "
-                             f"Removals and mineral soil are CO2 only and are included for CO2 or all_gases.")
-    parser.add_argument("-f", "--fluxes", nargs="+", choices=FLUX_OPTIONS, default=FLUX_OPTIONS,
-                        help=f"Flux type(s) to include. Options: {', '.join(FLUX_OPTIONS)}. Default: all")
-    parser.add_argument("-cl", "--contextual_layers", nargs="+", choices=CONTEXTUAL_LAYER_OPTIONS + ["all"], default=DEFAULT_CONTEXTUAL_LAYERS,
-                        help=f"Contextual layer(s) to group by, or 'all'. Options: {', '.join(CONTEXTUAL_LAYER_OPTIONS)}. "
-                             f"Default: {', '.join(DEFAULT_CONTEXTUAL_LAYERS)}")
+    parser.add_argument("-d", "--datasets", nargs="+", choices=DATASET_OPTIONS, default=DATASET_OPTIONS, help=f"Dataset(s) to run zonal stats on. Options: {', '.join(DATASET_OPTIONS)}. Default: all")
+    parser.add_argument("-g", "--gases", nargs="+", choices=GAS_OPTIONS, default=GAS_OPTIONS, help=f"Gas(es) to include. Options: {', '.join(GAS_OPTIONS)}. Default: all. Removals and mineral soil are CO2 only and are included for CO2 or all_gases.")
+    parser.add_argument("-f", "--fluxes", nargs="+", choices=FLUX_OPTIONS, default=FLUX_OPTIONS, help=f"Flux type(s) to include. Options: {', '.join(FLUX_OPTIONS)}. Default: all")
+    parser.add_argument("-cl", "--contextual_layers", nargs="+", choices=CONTEXTUAL_LAYER_OPTIONS + ["all"], default=DEFAULT_CONTEXTUAL_LAYERS, help=f"Contextual layer(s) to group by, or 'all'. Options: {', '.join(CONTEXTUAL_LAYER_OPTIONS)}. Default: {', '.join(DEFAULT_CONTEXTUAL_LAYERS)}")
     parser.add_argument("--tile_ids_file", required=False, help="Path to txt file containing 10x10 tile IDs to process, one per line.")
 
     args = parser.parse_args()
