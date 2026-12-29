@@ -37,16 +37,15 @@ python -m src.LULUCF.scripts.preprocessing.copy_next_gen_land_cover_to_s3 -v 1.1
 """
 
 import argparse
+import boto3
 import os
 import re
 import sys
 import tempfile
 import time
+from botocore.exceptions import BotoCoreError, ClientError
 from collections import Counter, defaultdict, deque
 from concurrent.futures import ThreadPoolExecutor
-
-import boto3
-from botocore.exceptions import BotoCoreError, ClientError
 from dask.distributed import Client, as_completed
 
 # Project imports
