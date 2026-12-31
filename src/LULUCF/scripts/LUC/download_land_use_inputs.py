@@ -42,8 +42,8 @@ def download_if_needed(s3_uri, local_path, overwrite=False):
 def build_land_use_input_paths(tile_id):
     paths = {}
 
-    paths["TCL"] = {cn.tree_cover_loss_pattern: f"{cn.tree_cover_loss_dir}{cn.tree_cover_loss_pattern}_{tile_id}.tif"}
-    paths["driver"] = {cn.drivers_pattern: f"{cn.drivers_path}{tile_id}_{cn.drivers_pattern}.tif"}
+    paths["TCL"] = {cn.TCL_pattern: f"{cn.TCL_dir}{cn.TCL_pattern}_{tile_id}.tif"}
+    paths["driver"] = {cn.drivers_processed_pattern: f"{cn.drivers_processed_dir}{tile_id}_{cn.drivers_processed_pattern}.tif"}
     paths["oil_palm"] = {
         cn.oil_palm_2000_extent_pattern: f"{cn.oil_palm_2000_extent_dir}{tile_id}_{cn.oil_palm_2000_extent_pattern}.tif",
         cn.oil_palm_first_year_pattern: f"{cn.oil_palm_first_year_dir}{cn.oil_palm_first_year_pattern}_{tile_id}.tif",
@@ -53,7 +53,7 @@ def build_land_use_input_paths(tile_id):
         cn.planted_forest_type_pattern: f"{cn.planted_forest_type_dir}{tile_id}_{cn.planted_forest_type_pattern}.tif",
     }
     paths["GLCLU"] = {
-        f"{cn.land_cover_pattern}_{year}": f"{cn.land_cover_annual_path}{year}/{tile_id}.tif"
+        f"{cn.LCLU_regular_pattern}_{year}": f"{cn.LCLU_regular_path}{year}/{tile_id}.tif"
         for year in cn.LC_years
     }
     paths["GPW"] = {

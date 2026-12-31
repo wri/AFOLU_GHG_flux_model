@@ -9,26 +9,29 @@ I also was having trouble getting the hdf processing code to use the hdfs direct
 so I decided to copy them to s3 for simplicity.
 I also couldn't figure out an easy way to do the download/upload in Python programmatically, so I did it using the command line.
 Did this step in Ubuntu 22.04 LTS in Windows System for Linux 2 (WSL2).
+Downloads to home folder in WSL, which is fine since I just upload them to s3 and then delete the local copies.
 
-MODIS burned area v6.1 data landing page: https://lpdaac.usgs.gov/products/mcd64a1v061/
-Site to download hdfs from: https://e4ftl01.cr.usgs.gov/MOTA/MCD64A1.061/
+As of December 2026 (for 2025 and 2026 data)
+MODIS burned area v6.1 data landing page: https://www.earthdata.nasa.gov/data/catalog/lpcloud-mcd64a1-061/
+Site to download hdfs from: https://ladsweb.modaps.eosdis.nasa.gov/archive/allData/61/MCD64A1
+It is analogous to the decommissioned https://e4ftl01.cr.usgs.gov/MOTA/MCD64A1.061/
+and it is a mirror of the data on NASA Earthdata after LPDAAC was migrated there.
 These are hdf4, not hdf5. This affects what Python libraries to use with them.
 
-Instructions on using DAAC and the command line:
-https://lpdaac.usgs.gov/resources/e-learning/how-access-lp-daac-data-command-line/
+wget download command was created with the "See WGET download command" at https://ladsweb.modaps.eosdis.nasa.gov/archive/allData/61/MCD64A1,
+and modified by Claude Code session 'MODIS burned area download organization' to make the output flat.
+Got my Earthdata Download Token from my Earthdata account, as directed at that site. My username and password are in my emails.
 
-To set up wget downloading of hdfs in home directory:
-nano .wgetrc | chmod og-rw .wgetrc   # touch didn't work in Ubuntu
-echo http-user=REPLACEWITHUSERNAME >> .wgetrc | echo http-password=REPLACEWITHPASSWORD >> .wgetrc
+2025:
+mkdir MODIS_2025
+cd MODIS_2025
+time wget -e robots=off -m -np -nd -R .html,.tmp "https://ladsweb.modaps.eosdis.nasa.gov/archive/allData/61/MCD64A1/2025/" --header "Authorization: Bearer INSERT_EDL_TOKEN_HERE" -P .
+35 minutes to download
+(base) dagibbs22@USAWDC7F81Q74:~/MODIS_2025$ time aws s3 cp . s3://gfw2-data/fires/MODIS_burned_area/MCD64A1.061/raw_hdfs/ --recursive
+18 seconds to upload
+Deleted local hdfs
 
-https://chatgpt.com/g/g-vK4oPfjfp-coding-assistant/c/67b13996-a308-800a-98a1-dba578305b8d
-
-To download all hdfs in the upper folder (after it iterates through the index.htmls):
-wget -r -np -nH --cut-dirs=2 -R "index.html*" -P MCD64A1_data -e robots=off -A "*.hdf" -nd https://e4ftl01.cr.usgs.gov/MOTA/MCD64A1.061/
-
-To download all hdfs for a specific year (all months):
-wget -r -np -nH --cut-dirs=2 -R "index.html*" -P MCD64A1_data -e robots=off -A "*.hdf" -nd -I "MOTA/MCD64A1.061/2001*" https://e4ftl01.cr.usgs.gov/MOTA/MCD64A1.061/
-2001 alone took 18 minutes
+Older downloads, using LPDAAC:
 
 2000-2009:
 time wget -r -np -nH --cut-dirs=2 -R "index.html*" -P MCD64A1_data -e robots=off -A "*.hdf" -nd -I "MOTA/MCD64A1.061/200*" https://e4ftl01.cr.usgs.gov/MOTA/MCD64A1.061/

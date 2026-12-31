@@ -49,7 +49,7 @@ m2_to_ha = 1/10000
 
 ### Vegetation model years
 LC_first_year = 2015  # First year of annual LC/veg height data
-LC_last_year = 2024   # Last year of annual LC/veg height data
+LC_last_year = 2025   # Last year of annual LC/veg height data
 veg_modeL_increment = 1  # Timestep for the vegetation model (years)
 LC_years = list(range(LC_first_year, LC_last_year+1, veg_modeL_increment))  # All years of the LC/veg height data. +1 to include the final year in the list.
 
@@ -185,33 +185,27 @@ Cf_grassland_low = (0.77-0.26)  # For sensitivity analysis: value-st dev
 Cf_grassland_high = 1  # For sensitivity analysis: value+st dev (0.77+0.26>1, so capping at 1).
 
 
-### GLCLU cover codes
-### Classifications proposed by Elise Mazur 2025-06-05 by email. Agreed on 2025-06-09
-# Bare ground
-bare_ground_dry_min_code = 0
-bare_ground_dry_max_code = 4
-bare_ground_wet_min_code = 100
-bare_ground_wet_max_code = 104
+### LCLU and tree cover change codes
+### Per Peter Potapov's readme
 
-# Short vegetation
-short_veg_dry_min_code = 5
-short_veg_dry_max_code = 26
-short_veg_wet_min_code = 105
-short_veg_wet_max_code = 126
+# LCLU
+LCLU_nodata_code = 0
+permanent_water_code = 1
+snow_ice_code = 2
+bare_sparse_veg_code = 3
+builtup_code = 4
+cropland_code = 5
+grasslands_pastures_code = 6
+shrublands_code = 7
+tree_cover_short_code = 8  # 2-5 m
+tree_cover_tall_code = 9  # >=5 m
 
-# Tall vegetation
-tall_veg_dry_min_code = 27
-tall_veg_dry_max_code = 48
-tall_veg_wet_min_code = 127
-tall_veg_wet_max_code = 148
-
-water_min_code = 200
-water_max_code = 208
-
-cropland = 244
-builtup = 250
-GLAD_ocean = 254
-GLAD_NoData = 255
+# Tree cover change
+tree_cover_no_change_code = 0
+tree_cover_loss_code = 1
+tree_cover_disturbance_code = 2
+tree_cover_gain_code = 3
+tree_cover_enhancement_code = 4
 
 
 ### Miscellaneous
@@ -229,18 +223,6 @@ global_width = int(round(360.0 / resolution))
 global_height = int(round(160.0 / resolution))
 origin_x = -180.0
 origin_y = 80.0
-
-# Threshold for height loss to be counted as disturbed (m)
-sig_height_loss_threshold_abs = 5
-
-# Threshold for height gain to be counted as regrowth in the same interval as a disturbance
-sig_height_gain_threshold_abs = -5
-
-# Height minimum for GLAD trees (meters)
-tree_threshold = 5
-
-# Height minimum for short vegetation using Global Pasture Watch (meters) (Hunter et al. 2025)
-GPW_short_veg_threshold = 2
 
 # Converts grams to kilograms for burning of dry matter
 g_to_kg = 10 ** -3
@@ -279,8 +261,8 @@ primary_age_threshold = 100
 date_date_range_pattern = r'_{1,2}(?:\d{4}(?:_\d{4})*)'
 
 AFOLU_dir = f"{full_bucket_prefix}/climate/AFOLU_flux_model/"
-LULUCF_dir = f"{full_bucket_prefix}/climate/AFOLU_flux_model/LULUCF/"
-cropland_dir = f"{full_bucket_prefix}/climate/AFOLU_flux_model/cropland_emissions/"
+LULUCF_dir = f"{full_bucket_prefix}/global_lcluc/product_v1_1/"
+cropland_emis_dir = f"{full_bucket_prefix}/climate/AFOLU_flux_model/cropland_emissions/"
 
 local_log_path = "logs/"
 s3_log_path = "climate/AFOLU_flux_model/LULUCF/model_logs/"
@@ -327,19 +309,28 @@ pixel_meanings = [flux_density_pixel_meaning, flux_per_pixel_pixel_meaning,
 
 ##### Inputs
 
-land_cover_5_year_path = f"{LULUCF_dir}landcover/composite/five_year/v1/raw/"
-land_cover_annual_path = f"{LULUCF_dir}landcover/composite/annual/v2/raw/"
-land_cover_pattern = "land_cover_composite"  # Raw tifs don't have a pattern; this is just for use in the numba data dictionary
+### Land cover/land use and vegetation timeseries
 
-vegetation_height_annual_GLAD_path = "https://glad.geog.umd.edu/Potapov/Global_TCH_2015-23"
-vegetation_height_5_year_path = f"{LULUCF_dir}landcover/vegetation_height/five_year/v1/raw/"
-vegetation_height_5_year_pattern = "vegetation_height"
-vegetation_height_annual_path = f"{LULUCF_dir}landcover/vegetation_height/annual/v2_20250716/raw/"
-vegetation_height_annual_pattern = ""
-vegetation_height_pattern = "vegetation_height"  # Raw tifs don't have a pattern; this is just for use in the numba data dictionary
+LCLU_standard_path = f"{LULUCF_dir}standard/LCLU/"
+LCLU_standard_pattern = "LCLU"
+LCLU_tree_cover_full_extent_path = f"{LULUCF_dir}LCLU_tree_cover_full_extent/LCLU/"
+LCLU_tree_cover_full_extent_pattern = "LCLU_tree_cover_full_extent"
 
-forest_disturbance_annual_dir = f"{LULUCF_dir}landcover/annual_forest_disturbance/raw/"
-forest_disturbance_layer_name = "forest_disturbance"
+TCC_standard_path = f"{LULUCF_dir}standard/TCC/"
+TCC_standard_pattern = "TCC"
+TCC_tree_cover_full_extent_path = f"{LULUCF_dir}tree_cover_full_extent/TCC/"
+TCC_tree_cover_full_extent_pattern = "TCC_full_extent"
+
+TCH_standard_path = f"{LULUCF_dir}standard/TCH/"
+TCH_standard_pattern = "TCH"
+TCH_tree_cover_full_extent_path = f"{LULUCF_dir}tree_cover_full_extent/TCH/"
+TCH_tree_cover_full_extent_pattern = "TCH_full_extent"
+
+tree_cover_change_standard_path = f"{LULUCF_dir}standard/tree_cover_change/"
+tree_cover_change_standard_pattern = "tree_cover_change"
+tree_cover_change_tree_cover_full_extent_path = f"{LULUCF_dir}tree_cover_full_extent/tree_cover_change/"
+tree_cover_change_tree_cover_full_extent_pattern = "tree_cover_change_full_extent"
+
 
 ### Biomass and carbon densities
 
@@ -512,9 +503,6 @@ r_s_ratio_non_mang_pattern = "BGB_AGB_ratio_non_mang"
 continent_ecozone_dir = f"{full_bucket_prefix}/climate/carbon_model/fao_ecozones/ecozone_continent/20190116/processed/"
 continent_ecozone_pattern = "fao_ecozones_continents_processed"
 
-TCL_dir = f"{full_bucket_prefix}/forest_change/hansen_2024/"
-TCL_pattern = "GFW2024"
-
 ## Forest age
 # Forest age in 2010 and 2015 (created together)
 forest_age_2010_2015_run_date = '20260126'
@@ -587,27 +575,21 @@ Xu_regrowth_AGC_rate_tiles_dir = f"{Xu_regrowth_AGC_rate_base_dir}all_ages_tiled
 Xu_regrowth_AGC_rate_pattern = "Xu_other_degrad_regrowth_rate__Mg_AGC_ha_yr"   # append __{age_min}_{age_max}_years_{date}.tif
 Xu_regrowth_intervals = ["0_5_years", "5_10_years", "10_15_years", "15_20_years", "20_40_years", "40_60_years", "60_80_years", "80_100_years"]
 
-drivers_run_date = '20250414'
-drivers_raw_dir = f"{full_bucket_prefix}/drivers_of_loss/1_km/raw/update2023_20241218/"
-drivers_raw_pattern = "drivers_forest_loss_1km_2023_band1.tif"
-drivers_processed_dir = f"{full_bucket_prefix}/drivers_of_loss/1_km/processed/{drivers_run_date}/"
-drivers_processed_pattern = f"drivers_of_TCL_1_km_{drivers_run_date}.tif"
-
-drivers_path = f"{full_bucket_prefix}/drivers_of_loss/1_km/processed/{drivers_run_date}/"
-drivers_pattern = f"drivers_of_TCL_1_km_{drivers_run_date}"
-
-pixel_area_dir = f"{full_bucket_prefix}/analyses/area_28m/"
-pixel_area_pattern = "hanson_2013_area"
+drivers_run_date = '20260326'
+drivers_raw_dir = f"{full_bucket_prefix}/drivers_of_loss/1_km/raw/update2025_{drivers_run_date}/"
+drivers_raw_pattern = "drivers_forest_loss_1km_2001_2025_v1_3"
+drivers_processed_dir = f"{full_bucket_prefix}/drivers_of_loss/1_km/processed/update2025_{drivers_run_date}/"
+drivers_processed_pattern = f"drivers_of_TCL_1_km_{drivers_run_date}"
 
 '''
 From Radost Stanimirova via Slack 2024-10-18:
-//1: Permanent agriculture
-//2: Hard commodities
-//3: Shifting cultivation
-//4: Forest management
-//5: Wildfire
-//6: Settlements & Infrastructure
-//7: Other natural disturbances
+1: Permanent agriculture
+2: Hard commodities
+3: Shifting cultivation
+4: Forest management
+5: Wildfire
+6: Settlements & Infrastructure
+7: Other natural disturbances
 '''
 permanent_agriculture = 1
 hard_commodities = 2
@@ -622,6 +604,9 @@ other_natural_disturbances = 7
 drivers_biomass_C_only = (forest_management, wildfire, other_natural_disturbances)
 drivers_non_soil_C = (permanent_agriculture, hard_commodities, shifting_cultivation, settlements_and_infrastruct)
 
+pixel_area_dir = f"{full_bucket_prefix}/analyses/area_28m/"
+pixel_area_pattern = "hanson_2013_area"
+
 # Humid tropical primary forest in 2001
 # Copied from s3://gfw-data-lake/umd_regional_primary_forest_2001/v201901/raster/epsg-4326/10/40000/is/geotiff
 primary_2001_dir = f"{full_bucket_prefix}/forest_cover/primary_forest/umd_regional_primary_forest_2001_from_gfw-data-lake/v201901/raster/epsg-4326/10/40000/is/geotiff/"
@@ -632,9 +617,9 @@ primary_2001_pattern = "primary_2001"
 ifl_2016_dir = f"{full_bucket_prefix}/forest_cover/IFL_2016/20250918/raw/"
 ifl_2016_pattern = "ifl_2016"
 
-# Annual Hansen tree cover loss tiles (2001-2024) (used to mask out loss from primary forest before 2015)
-tree_cover_loss_dir = f"{full_bucket_prefix}/forest_change/hansen_2024/"
-tree_cover_loss_pattern = 'GFW2024'
+# Annual Hansen tree cover loss tiles (2001-2025) (used to mask out loss from primary forest before 2015)
+TCL_dir = f"{full_bucket_prefix}/forest_change/hansen_2025/"
+TCL_pattern = 'GFW2025'
 
 # Composite of humid tropical primary forest for 20001 and IFL for 2000, created for the forest carbon flux model.
 # Used for LULUCF vegetation model starting in 2000.
@@ -1190,7 +1175,7 @@ drivers_of_loss_test_chunk = [27, -9, 28, -8]  # 7 in top-left, 3 in top-right, 
 first_year_LC_composite_zarr_date = '20260611'
 first_year_LC_composite_zarr_dtype = 'uint8'
 first_year_LC_composite_pattern = 'first_year_LC_composite'
-first_year_LC_composite_geotif_path = f'{land_cover_annual_path}{LC_first_year}/'
+first_year_LC_composite_geotif_path = f'{LCLU_standard_path}{LC_first_year}/'
 first_year_LC_composite_zarr_path = f"{contextual_zarr_path}{first_year_LC_composite_pattern}/v2/{first_year_LC_composite_zarr_date}_fillValue_removed/{first_year_LC_composite_pattern}_{first_year_LC_composite_zarr_date}.zarr"
 first_year_LC_composite_test_chunk = [19, 44, 20, 45] # 145 in top-left, 244 in top right, 24 in bottom right, 24 in bottom left
 
@@ -2135,6 +2120,7 @@ mineral_soil_year_map = {
     2022: 2020,
     2023: 2020,
     2024: 2020,
+    2025: 2020,
 }
 
 # Organic soil:
@@ -2149,4 +2135,5 @@ organic_soil_year_map = {
     2022: "2021_2024",
     2023: "2021_2024",
     2024: "2021_2024",
+    2025: "2021_2024",
 }

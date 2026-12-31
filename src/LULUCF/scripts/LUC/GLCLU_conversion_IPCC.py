@@ -1117,19 +1117,19 @@ def IPCC_land_use(in_dict):
     out_dict = {}
 
     # Input data
-    LC_2015_block = in_dict[f"{cn.land_cover_pattern}_2015"]
-    LC_2016_block = in_dict[f"{cn.land_cover_pattern}_2016"]
-    LC_2017_block = in_dict[f"{cn.land_cover_pattern}_2017"]
-    LC_2018_block = in_dict[f"{cn.land_cover_pattern}_2018"]
-    LC_2019_block = in_dict[f"{cn.land_cover_pattern}_2019"]
-    LC_2020_block = in_dict[f"{cn.land_cover_pattern}_2020"]
-    LC_2021_block = in_dict[f"{cn.land_cover_pattern}_2021"]
-    LC_2022_block = in_dict[f"{cn.land_cover_pattern}_2022"]
-    LC_2023_block = in_dict[f"{cn.land_cover_pattern}_2023"]
-    LC_2024_block = in_dict[f"{cn.land_cover_pattern}_2024"]
+    LC_2015_block = in_dict[f"{cn.LCLU_regular_pattern}_2015"]
+    LC_2016_block = in_dict[f"{cn.LCLU_regular_pattern}_2016"]
+    LC_2017_block = in_dict[f"{cn.LCLU_regular_pattern}_2017"]
+    LC_2018_block = in_dict[f"{cn.LCLU_regular_pattern}_2018"]
+    LC_2019_block = in_dict[f"{cn.LCLU_regular_pattern}_2019"]
+    LC_2020_block = in_dict[f"{cn.LCLU_regular_pattern}_2020"]
+    LC_2021_block = in_dict[f"{cn.LCLU_regular_pattern}_2021"]
+    LC_2022_block = in_dict[f"{cn.LCLU_regular_pattern}_2022"]
+    LC_2023_block = in_dict[f"{cn.LCLU_regular_pattern}_2023"]
+    LC_2024_block = in_dict[f"{cn.LCLU_regular_pattern}_2024"]
 
-    tcl_block = in_dict[cn.tree_cover_loss_pattern]
-    drivers_block = in_dict[cn.drivers_pattern]
+    tcl_block = in_dict[cn.TCL_pattern]
+    drivers_block = in_dict[cn.drivers_processed_pattern]
 
     oil_palm_2000_extent_block = in_dict[cn.oil_palm_2000_extent_pattern]  # IDN/ MYS pre-2000 plantation
     oil_palm_first_year_block = in_dict[cn.oil_palm_first_year_pattern]    # Descals oil palm planting year
@@ -1648,8 +1648,8 @@ def main(cluster_name, run_date, run_local=False, no_stats=False, no_log=False, 
     # Dictionary of data to download (inputs to LU assignment).
     download_dict = {
         cn.pixel_area_pattern: f"{cn.pixel_area_dir}{cn.pixel_area_pattern}_{sample_tile_id}.tif",
-        cn.tree_cover_loss_pattern: f"{cn.tree_cover_loss_dir}{cn.tree_cover_loss_pattern}_{sample_tile_id}.tif",
-        cn.drivers_pattern: f"{cn.drivers_path}{sample_tile_id}_{cn.drivers_pattern}.tif",
+        cn.TCL_pattern: f"{cn.TCL_dir}{cn.TCL_pattern}_{sample_tile_id}.tif",
+        cn.drivers_processed_pattern: f"{cn.drivers_processed_dir}{sample_tile_id}_{cn.drivers_processed_pattern}.tif",
         cn.oil_palm_2000_extent_pattern: f"{cn.oil_palm_2000_extent_dir}{sample_tile_id}_{cn.oil_palm_2000_extent_pattern}.tif",
         cn.oil_palm_first_year_pattern: f"{cn.oil_palm_first_year_dir}{cn.oil_palm_first_year_pattern}_{sample_tile_id}.tif",
         cn.planted_forest_tree_crop_pattern: f"{cn.planted_forest_tree_crop_dir}{sample_tile_id}.tif",
@@ -1658,7 +1658,7 @@ def main(cluster_name, run_date, run_local=False, no_stats=False, no_log=False, 
 
     # GLCLU timeseries
     for year in cn.LC_years:
-        download_dict[f"{cn.land_cover_pattern}_{year}"] = f"{cn.land_cover_annual_path}{year}/{sample_tile_id}.tif"
+        download_dict[f"{cn.LCLU_regular_pattern}_{year}"] = f"{cn.LCLU_regular_path}{year}/{sample_tile_id}.tif"
 
     # GPW grassland extent timeseries
     for year in cn.LC_years:

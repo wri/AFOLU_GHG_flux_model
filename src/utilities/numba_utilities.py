@@ -171,7 +171,7 @@ def classify_GLAD_composite(LC):
 # I have no idea if checking if pixels have ever not been forest is faster or slower at the pixel level
 # than at the numpy array level, but the array-level operation isn't even an option.
 @jit(nopython=True)
-def check_most_recent_year_not_tall_veg(LC_curr, most_recent_year_not_forest, interval_end_year):
+def check_most_recent_year_not_tree_cover(LC_curr, most_recent_year_not_forest, interval_end_year):
 
     # Checks the current end of interval land cover
     # Criteria for excluding tall vegetation land cover

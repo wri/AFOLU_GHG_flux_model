@@ -100,7 +100,7 @@ os.environ["GDAL_DISABLE_READDIR_ON_OPEN"] = "TRUE"
 @jit(nopython=True)
 def vegetation_fluxes(in_dict_uint8, in_dict_uint16, in_dict_int16, in_dict_int32, in_dict_float32,
                       primary_forest_RF_array, partial_disturbance_EF_array, mangrove_C_ratio_array, model_start_year,
-                      end_year, interval_length_list, interval_end_years,
+                      end_year, interval_end_years,
                       is_large_run, model_type):
 
     # Separate dictionaries for output numpy arrays of each datatype, named by output data type.
@@ -170,7 +170,7 @@ def vegetation_fluxes(in_dict_uint8, in_dict_uint16, in_dict_int16, in_dict_int3
 
     forest_age_start_year_block = in_dict_uint16[cn.forest_age_start_year_pattern]
 
-    drivers_block = in_dict_uint8[cn.drivers_pattern]
+    drivers_block = in_dict_uint8[cn.drivers_processed_pattern]
     continent_ecozone_block = in_dict_int16[cn.continent_ecozone_pattern]
     climate_zone_block = in_dict_uint8[cn.climate_zone_pattern]
     elevation_block = in_dict_int16[cn.elevation_pattern]
@@ -233,44 +233,30 @@ def vegetation_fluxes(in_dict_uint8, in_dict_uint16, in_dict_int16, in_dict_int3
     # Stores the burned area blocks for the entire model duration (added to progressively during each interval)
     burned_area_blocks_all_intervals_so_far = []
 
-    # Stores the last year that each pixel did not have tall vegetation composite land cover.
-    # 0=Always tall vegetation so far. Other values represent the last year of non-tall vegetation.
+    # Stores the last year that each pixel did not have tree cover in the standard LCLU.
+    # Uses tree cover in the standard LCLU instead of the LCLU with full extent tree cover because we only want
+    # pixels that have never been another land use or land cover during their history.
+    # If we used LCLU with full extent tree cover here, this could include pixels that were trees in other land covers
+    # at some point in their history but here we're supposed to be dealing only with forest of various ages.
+    # 0=Always tree cover so far. Other values represent the last year of non-tall vegetation.
     # This is assessed at the pixel level because numba wouldn't allow the needed logical operations on numpy arrays (chunks).
-    # Tall vegetation is basd on the composite land cover maps, not the canopy height maps.
-    most_recent_year_not_tall_veg_block = np.zeros(agc_dens_block.shape, dtype='uint16')
+    most_recent_year_not_tree_cover_block = np.zeros(agc_dens_block.shape, dtype='uint16')
 
     # Forest age for each output year of the model
     forest_age_end_of_interval_block = forest_age_start_year_block
 
-    # Maximum height of vegetation since the last interval in which there was not forest
-    max_height_since_last_time_not_tall_veg_block = np.zeros(agc_dens_block.shape, dtype='uint8')
-
-    # Tracks whether the height has already decreased more than the signif. height loss threshold compared to
-    # maximum vegetation height since the last time the pixel was non-tall vegetation land cover.
-    # This prevents a pixel from repeatedly (multiple intervals) being counted as having a height loss disturbance compared to
-    # the maximum height; this can only be triggered once since the maximum height is attained.
-    # This is used to determine if a forest->forest disturbance based on height loss relative to the max height should be reported.
-    # 0=no significant height loss relative to the maximum vegetation height since last non-tall vegetation.
-    # 1=height loss relative to the maximum vegetation height occurred in this interval.
-    # 2=height loss relative to the maximum vegetation height occurred in a previous interval.
-    first_time_sig_loss_from_max_height_block = np.zeros(agc_dens_block.shape, dtype='uint8')
-
-    # Tracks whether there was a partial (non-fire) or full disturbance in a previous interval (not including just fire,
-    # which does not count as a partial disturbance in this model if height does not decrease significantly with it).
+    # Tracks whether there was a partial (non-fire) disturbance or full loss in a previous interval (not including just fire,
+    # which does not count as a partial disturbance in this model if there is not a disturbance flag).
     # Updated for every interval based on the current interval disturbance status.
     # This is primarily used to determine what age the forest is (which matters for assigning removal factors).
-    part_or_full_dist_in_earlier_intervals_block = np.zeros(agc_dens_block.shape, dtype='uint8')
+    part_or_full_dist_in_earlier_year_block = np.zeros(agc_dens_block.shape, dtype='uint8')
 
-    # Tracks whether a partial disturbance occurs in the current interval due to any cause (not including just fire,
-    # which does not count as a partial disturbance in this model if height does not decrease significantly with it).
+    # Tracks whether a partial (non-fire) disturbance or full loss occurs in the current interval.
     # Overwritten for every interval.
     # This is primarily used to determine what age the forest is (which matters for assigning removal factors).
-    part_or_full_dist_in_curr_interval_block = np.zeros(agc_dens_block.shape, dtype='uint8')
+    part_or_full_dist_in_curr_year_block = np.zeros(agc_dens_block.shape, dtype='uint8')
 
     # print("interval_end_years:", interval_end_years)
-
-    # All years covered by the model, including the start year of the model
-    years_so_far = [model_start_year]
 
     # Iterates through model intervals
     for i, interval_end_year in enumerate(interval_end_years):
@@ -278,42 +264,32 @@ def vegetation_fluxes(in_dict_uint8, in_dict_uint16, in_dict_int16, in_dict_int3
         # print(f"Now at interval ending in {interval_end_year}: {uu.timestr()}")  # Use without numba
         debug_print(f"Now at interval ending in {interval_end_year}")  # Use with numba. It can't call uu.timestr()
 
-        # Length of the interval and difference between the start and end years (years)
-        interval_length = interval_length_list[i]
-        interval_start_year = interval_end_year - interval_length
+        interval_start_year = interval_end_year - cn.veg_modeL_increment
 
-        # Model years so far, including the model start year.
-        # Eventually used to determine whether current height has decreased significantly from maximum height
-        # since last non-tall veg year over multiple intervals (gradual height loss).
-        years_so_far = years_so_far + [interval_end_year]
+        # LCLU and vegetation at the start and end of the interval, e.g., 2015/2016
+        #TODO Not sure which of these inputs I need yet
+        LCLU_standard_prev_block = in_dict_uint8[f"{cn.LCLU_standard_pattern}_{interval_start_year}"]
+        LCLU_standard_curr_block = in_dict_uint8[f"{cn.LCLU_standard_pattern}_{interval_end_year}"]
+        LCLU_tree_cover_full_extent_prev_block = in_dict_uint8[f"{cn.LCLU_tree_cover_full_extent_pattern}_{interval_start_year}"]
+        LCLU_tree_cover_full_extent_curr_block = in_dict_uint8[f"{cn.LCLU_tree_cover_full_extent_pattern}_{interval_end_year}"]
 
-        # Pre-fetches vegetation height data for this chunk and stores in a dictionary or list.
-        # Eventually used to determine whether current height has decreased significantly from maximum height since last non-tall veg year over multiple intervals (gradual height loss).
-        # Suggested by https://chatgpt.com/share/e/6724d803-aca4-800a-928c-11d76d38c0ec to work well with numba
-        # and speed the code up. I was trying to get vegetation height so far in a variety of ways and it kept being slow.
-        # This approach, in conjunction with some pixel-level operations below, seems to not slow down the code.
-        vegetation_heights_so_far_block = [
-            in_dict_uint8[f"{cn.vegetation_height_pattern}_{year}"]
-            for year in years_so_far
-        ]
-        # print(vegetation_heights_so_far_block)
+        TCC_standard_prev_block = in_dict_uint8[f"{cn.TCC_standard_pattern}_{interval_start_year}"]
+        TCC_standard_curr_block = in_dict_uint8[f"{cn.TCC_standard_pattern}_{interval_end_year}"]
+        TCC_tree_cover_full_extent_prev_block = in_dict_uint8[f"{cn.TCC_tree_cover_full_extent_pattern}_{interval_start_year}"]
+        TCC_tree_cover_full_extent_curr_block = in_dict_uint8[f"{cn.TCC_tree_cover_full_extent_pattern}_{interval_end_year}"]
 
-        # Land cover and vegetation height at the start and end of the interval,
-        # e.g., 2005/2010 or 2016/2017
-        LC_prev_block = in_dict_uint8[f"{cn.land_cover_pattern}_{interval_end_year - interval_length}"]
-        LC_curr_block = in_dict_uint8[f"{cn.land_cover_pattern}_{interval_end_year}"]
-        veg_h_prev_block = in_dict_uint8[f"{cn.vegetation_height_pattern}_{interval_end_year - interval_length}"]
-        veg_h_curr_block = in_dict_uint8[f"{cn.vegetation_height_pattern}_{interval_end_year}"]
+        TCH_standard_prev_block = in_dict_uint16[f"{cn.TCH_standard_pattern}_{interval_start_year}"]
+        TCH_standard_curr_block = in_dict_uint16[f"{cn.TCH_standard_pattern}_{interval_end_year}"]
+        TCH_tree_cover_full_extent_prev_block = in_dict_uint16[f"{cn.TCH_tree_cover_full_extent_pattern}_{interval_start_year}"]
+        TCH_tree_cover_full_extent_curr_block = in_dict_uint16[f"{cn.TCH_tree_cover_full_extent_pattern}_{interval_end_year}"]
 
-        # Vegetation height from GPW median vegetation height. Original values are rescaled by 10 (reported in dm) to make them ints,
-        # so converting them to the m (float) values here.
-        GPW_height_prev_block = (in_dict_int16[f"{cn.GPW_MVH_pattern}_{interval_end_year - interval_length}"] / 10).astype('float32')
-        GPW_height_curr_block = (in_dict_int16[f"{cn.GPW_MVH_pattern}_{interval_end_year}"] / 10).astype('float32')
+        tree_cover_change_standard_curr_block = in_dict_uint8[f"{cn.tree_cover_change_standard_pattern}_{interval_end_year}"]
+        tree_cover_change_tree_cover_full_extent_curr_block = in_dict_uint8[f"{cn.tree_cover_change_tree_cover_full_extent_pattern}_{interval_end_year}"]
 
-        # print(f"{cn.land_cover_pattern}_{interval_end_year - interval_length}:", LC_prev_block)
-        # print(f"{cn.land_cover_pattern}_{interval_end_year}:", LC_curr_block)
-        # print(f"{cn.vegetation_height_pattern}_{interval_end_year - interval_length}:", veg_h_prev_block)
-        # print(f"{cn.vegetation_height_pattern}_{interval_end_year}:", veg_h_curr_block)
+        # print(f"{cn.LCLU_standard_pattern}_{interval_start_year}:", LCLU_standard_prev_block)
+        # print(f"{cn.LCLU_tree_cover_full_extent_pattern}_{interval_end_year}:", LCLU_tree_cover_full_extent_curr_block)
+        # print(f"{cn.tree_cover_change_standard_pattern}_{interval_start_year}:", tree_cover_change_standard_curr_block)
+        # print(f"{cn.tree_cover_change_tree_cover_full_extent_pattern}_{interval_end_year}:", tree_cover_change_tree_cover_full_extent_curr_block)
 
         # Creates a list of all the burned area arrays from 2015 to the end of the interval.
         # The values in the array are the year burned starting from 1, e.g., 2015=1, 2016=2, 2017=3.
@@ -321,7 +297,6 @@ def vegetation_fluxes(in_dict_uint8, in_dict_uint16, in_dict_int16, in_dict_int3
         # For annual interval 2015-2018, it will get burned area for 2015, 2016, 2017, 2018.
         # It works by getting the burned area chunks for the current interval and appending them to a list of
         # chunks from previous intervals.
-        # The years included depend on the interval length (5 or 1 years).
         # Note: Stacking the rasters using ndstack, stack, or flatten outside the pixel iteration did not work with numba.
         # So just making a list of numpy arrays instead of a 3D numpy array.
         burned_area_for_year_in_interval = f"{cn.burned_area_final_pattern}_{interval_end_year}"
@@ -342,7 +317,8 @@ def vegetation_fluxes(in_dict_uint8, in_dict_uint16, in_dict_int16, in_dict_int3
         burned_in_current_interval_block = np.zeros(agc_dens_block.shape, dtype='uint8')
 
         # Numpy arrays for outputs that don't depend on previous interval's values
-        state_out_block = np.zeros(agc_dens_block.shape, dtype='uint32')  # Land cover state at end of interval
+        # Land cover state at end of interval
+        state_out_block = np.zeros(agc_dens_block.shape, dtype='uint32')
 
         # Number of years of canopy growth (0 or 1)
         gain_year_count_out_block = np.zeros(agc_dens_block.shape, dtype='uint8')
@@ -366,17 +342,29 @@ def vegetation_fluxes(in_dict_uint8, in_dict_uint16, in_dict_int16, in_dict_int3
 
 
         # Iterates through all pixels in the chunk
-        for row in range(LC_curr_block.shape[0]):
-            for col in range(LC_curr_block.shape[1]):
+        # It doesn't matter what the specific array used for this range is because they all have the same dimensions
+        for row in range(LCLU_standard_prev_block.shape[0]):
+            for col in range(LCLU_standard_prev_block.shape[1]):
 
                 ### Reads input pixel values for interval
-                LC_prev = LC_prev_block[row, col]
-                LC_curr = LC_curr_block[row, col]
-                veg_h_prev = veg_h_prev_block[row, col]
-                veg_h_curr = veg_h_curr_block[row, col]
+                # TODO Not sure which of these inputs I need yet
+                LCLU_standard_prev = LCLU_standard_prev_block[row, col]
+                LCLU_standard_curr = LCLU_standard_curr_block[row, col]
+                LCLU_tree_cover_full_extent_prev = LCLU_tree_cover_full_extent_prev_block[row, col]
+                LCLU_tree_cover_full_extent_curr = LCLU_tree_cover_full_extent_curr_block[row, col]
 
-                GPW_height_prev = GPW_height_prev_block[row, col]
-                GPW_height_curr = GPW_height_curr_block[row, col]
+                TCC_standard_prev = TCC_standard_prev_block[row, col]
+                TCC_standard_curr = TCC_standard_curr_block[row, col]
+                TCC_tree_cover_full_extent_prev = TCC_tree_cover_full_extent_prev_block[row, col]
+                TCC_tree_cover_full_extent_curr = TCC_tree_cover_full_extent_curr_block[row, col]
+
+                TCH_standard_prev = TCH_standard_prev_block[row, col]
+                TCH_standard_curr = TCH_standard_curr_block[row, col]
+                TCH_tree_cover_full_extent_prev = TCH_tree_cover_full_extent_prev_block[row, col]
+                TCH_tree_cover_full_extent_curr = TCH_tree_cover_full_extent_curr_block[row, col]
+
+                tree_cover_change_standard_curr = tree_cover_change_standard_curr_block[row, col]
+                tree_cover_change_tree_cover_full_extent_curr = tree_cover_change_tree_cover_full_extent_curr_block[row, col]
 
                 # Mangrove extent years (1 = mangrove, 0 = no mangrove)
                 mang_1996 = mangrove_extent_1996_block[row, col]
@@ -430,10 +418,10 @@ def vegetation_fluxes(in_dict_uint8, in_dict_uint16, in_dict_int16, in_dict_int3
                 # Forest age starts with the previous interval's ending age and is adjusted during the interval
                 forest_age_start_of_interval = forest_age_end_of_interval_block[row, col]
 
-                # Tracks whether there was a partial/full disturbance (non-fire) during the current interval
+                # Tracks whether there was a partial disturbance (non-fire) or full loss during the current interval
                 # or any previous interval
-                part_or_full_dist_in_curr_interval = part_or_full_dist_in_curr_interval_block[row, col]
-                part_or_full_dist_in_earlier_intervals = part_or_full_dist_in_earlier_intervals_block[row, col]
+                part_or_full_dist_in_curr_year = part_or_full_dist_in_curr_year_block[row, col]
+                part_or_full_dist_in_earlier_year = part_or_full_dist_in_earlier_year_block[row, col]
 
                 # Input carbon densities for the pools using the end of the previous interval (Mg C/ha)
                 agc_dens_in = agc_dens_block[row, col]
@@ -476,6 +464,7 @@ def vegetation_fluxes(in_dict_uint8, in_dict_uint16, in_dict_int16, in_dict_int3
 
                 # One-time removal factor for gain of short vegetation (Mg C/ha) based on climate zone
                 # and adjusted for vegetation cover fraction
+                #TODO Decide whether to adjust short veg RF by some fraction
                 short_veg_AGC_RF_adj, short_veg_BGC_RF_adj = nu.calc_short_veg_removals(climate_zone_cell, LC_curr)
 
                 # Short veg aboveground and belowground carbon removal factors as a numpy array. No change to deadwood or litter.
@@ -613,24 +602,17 @@ def vegetation_fluxes(in_dict_uint8, in_dict_uint16, in_dict_int16, in_dict_int3
 
                 ### Defines specific land cover classes, including planted tree classification
 
-                # Tree presence at start and end of interval based on canopy heights (not LC composites)
-                tree_prev = (veg_h_prev >= cn.tree_threshold)
-                tree_curr = (veg_h_curr >= cn.tree_threshold)
+                # Tree presence at start and end of interval using the standard and tree cover full extent rasters
+                #TODO Need to determine which of these are actually needed
+                tree_cover_standard_prev = (LCLU_standard_prev in [cn.tree_cover_short_code, cn.tree_cover_tall_code])
+                tree_cover_standard_curr = (LCLU_standard_curr in [cn.tree_cover_short_code, cn.tree_cover_tall_code])
+                tree_cover_full_extent_prev = (LCLU_tree_cover_full_extent_prev in [cn.tree_cover_short_code, cn.tree_cover_tall_code])
+                tree_cover_full_extent_curr = (LCLU_tree_cover_full_extent_curr in [cn.tree_cover_short_code, cn.tree_cover_tall_code])
 
-                # Tree gain and loss based on canopy heights at start and end of interval (not based on LC composites)
-                tree_gain = (not tree_prev and tree_curr)
-                tree_loss = (tree_prev and not tree_curr)
-
-                # Gain and loss of vegetation according to Global Pasture Watch vegetation height product (Hunter et al. 2025).
-                # Already rescaled from dm to m in the block processing step above.
-                GPW_short_veg_prev = (GPW_height_prev >= cn.GPW_short_veg_threshold)
-                GPW_short_veg_curr = (GPW_height_curr >= cn.GPW_short_veg_threshold)
-
-                # Booleans of vegetation height classes for start (prev) and end (curr) of current interval based on LC composites
-                GLAD_bare_ground_LC_prev, GLAD_short_veg_LC_prev, GLAD_tall_veg_LC_prev = nu.classify_GLAD_composite(LC_prev)
-                GLAD_bare_ground_LC_curr, GLAD_short_veg_LC_curr, GLAD_tall_veg_LC_curr = nu.classify_GLAD_composite(LC_curr)
-
-                water_LC_curr = (LC_curr >= cn.water_min_code) and (LC_curr <= cn.water_max_code)
+                short_veg_standard_prev = (LCLU_standard_prev in [cn.grasslands_pastures_code, cn.shrublands_code])
+                short_veg_standard_curr = (LCLU_standard_curr in [cn.grasslands_pastures_code, cn.shrublands_code])
+                short_veg_full_extent_prev = (LCLU_tree_cover_full_extent_prev in [cn.grasslands_pastures_code, cn.shrublands_code])
+                short_veg_full_extent_curr = (LCLU_tree_cover_full_extent_curr in [cn.grasslands_pastures_code, cn.shrublands_code])
 
                 SDPT_planted_trees = (planted_forest_type_cell > 0)  # All SDPT planted trees
                 SDPT_oil_palm = (planted_forest_type_cell == cn.SDPT_oil_palm_code)  # Oil palm in SDPT planted trees
@@ -654,7 +636,7 @@ def vegetation_fluxes(in_dict_uint8, in_dict_uint16, in_dict_int16, in_dict_int3
                 all_tree_crops = (all_oil_palm or ((planted_forest_tree_crop_cell == 2) and (oil_palm_first_year_cell == 0)))
 
                 # Flag for whether current interval is the year before the Descals planting year
-                interval_before_converted_to_oil_palm = (interval_end_year == oil_palm_first_year_cell - interval_length)
+                interval_before_converted_to_oil_palm = (interval_end_year == oil_palm_first_year_cell - cn.veg_modeL_increment)
 
                 # Revises carbon densities for tree crops (including oil palm)-- drops deadwood and litter carbon.
                 # Because c_dens_in is revised here (outside of the decision tree),
@@ -672,78 +654,24 @@ def vegetation_fluxes(in_dict_uint8, in_dict_uint16, in_dict_int16, in_dict_int3
                 burned_in_curr_interval = (burned_area_t > 0)
                 burned_in_current_interval = 1 if burned_area_t > 0 else 0
 
-                # Updates whether there was a partial or full disturbance (not including fire) in any previous interval.
-                part_or_full_dist_in_earlier_intervals = max(part_or_full_dist_in_earlier_intervals, part_or_full_dist_in_curr_interval)
+                # Updates whether there was a partial disturbance (not including fire) or full loss in any previous year
+                part_or_full_dist_in_earlier_year = max(part_or_full_dist_in_earlier_year, part_or_full_dist_in_curr_year)
 
                 ## The most recent year of non-tall vegetation composite land cover in the cell before this interval
-                most_recent_year_not_tall_veg = most_recent_year_not_tall_veg_block[row, col]
+                most_recent_year_not_tree_cover = most_recent_year_not_tree_cover_block[row, col]
 
-                # Checks whether to update whether the most recent year of non-tall vegetation land cover.
-                # Returns the last year that was non-tall vegetation land cover.
-                most_recent_year_not_tall_veg = nu.check_most_recent_year_not_tall_veg(LC_curr,
-                                                                                       most_recent_year_not_tall_veg,
-                                                                                       interval_end_year)
+                # Checks whether to update whether the most recent year that LCLU was not tree cover
+                # (using the standard LCLU because we want this for forest specifically, not trees in other land covers).
+                # Returns the last year that LCLU was not tree cover.
+                most_recent_year_not_tree_cover = nu.check_most_recent_year_not_tree_cover(LCLU_standard_curr,
+                                                                                           most_recent_year_not_tree_cover,
+                                                                                           interval_end_year)
 
-                # Calculates the maximum canopy height since the last time a pixel was classified as non-tall vegetation land cover.
-                # This is eventually used to determine whether current height has decreased significantly from this maximum height over multiple intervals (gradual height loss).
-                # Initializes a fixed-length array for vegetation_height_so_far_cell.
-                # Suggested by https://chatgpt.com/share/e/6724d803-aca4-800a-928c-11d76d38c0ec to work well with numba.
-                vegetation_height_so_far_cell = np.empty(len(years_so_far), dtype=np.uint8)
-
-                # Populates the fixed-length array by accessing vegetation_heights_all_years
-                # Used to determine whether current height has decreased significantly from this maximum height over multiple intervals (gradual height loss).
-                # Suggested by https://chatgpt.com/share/e/6724d803-aca4-800a-928c-11d76d38c0ec to work well with numba
-                # and speed the code up. I was trying to get vegetation height so far in a variety of ways and it kept being slow.
-                # This approach, in conjunction with some the chunk-level preparation above, seems to not slow down the code.
-                for i, year_data in enumerate(vegetation_heights_so_far_block):
-                    vegetation_height_so_far_cell[i] = year_data[row, col]
-
-                # Returns the maximum vegetation height since the last year of non-tall vegetation land cover
-                max_height_since_last_time_not_tall_veg = nu.calc_max_height_since_last_time_not_tall_veg(most_recent_year_not_tall_veg, vegetation_height_so_far_cell, years_so_far)
-
-                # Height change from maximum height since last time not tall veg land cover.
-                # Need to recast to signed int8 from uint8 so that negative values (height gain) stay negative.
-                height_change_max_curr = np.int8(max_height_since_last_time_not_tall_veg - veg_h_curr)
-
-                # Is height loss significant in absolute change (m) compared to the maximum height since the last time
-                # not tall vegetation land cover?
-                sig_height_loss_max_current_abs = (height_change_max_curr >= cn.sig_height_loss_threshold_abs)
-
-                # Tracks whether the height has already decreased more than the signif. height loss threshold compared to
-                # maximum vegetation height since the last time the pixel was non-tall vegetation land cover.
-                # This prevents a pixel from repeatedly (multiple intervals) being counted as having a disturbance compared to
-                # the maximum height; this can only be triggered once since the maximum height is attained.
-                # This is used to determine if a forest->forest disturbance based on height loss relative to the max height should be reported.
-                # 0=no significant height loss relative to the maximum vegetation height since last non-tall vegetation.
-                # 1=height loss relative to the maximum vegetation height occurred in this interval.
-                # 2=height loss relative to the maximum vegetation height occurred in a previous interval.
-                first_time_sig_loss_from_max_height = first_time_sig_loss_from_max_height_block[row,col]
-
-                # Updates the tracker of whether this is the first time that significant height loss relative to
-                # the height maximum has occurred to determine if a forest->forest disturbance should be reported.
-                # If this is the first interval in which there has been a significant height decrease relative to the maximum
-                # height since the last non-tall vegetation interval, the flag is changed to 1 to show it is being reported in this interval.
-                # If this height decrease already occurred in a previous interval, the flag is changed to 2 to show it has
-                # already been reported.
-                if first_time_sig_loss_from_max_height == 1:
-                    first_time_sig_loss_from_max_height = 2
-
-                if sig_height_loss_max_current_abs:
-                    if first_time_sig_loss_from_max_height == 0:
-                        first_time_sig_loss_from_max_height = 1
-
-                ## Calculates height change during the interval. Need to recast to signed int8 from uint8 so that negative values (height gain) stay negative.
-                height_change_prev_curr = np.int8(veg_h_prev - veg_h_curr)
-
-                # Is height loss during the interval significant in absolute change (m)?
-                sig_height_loss_prev_curr_abs = (height_change_prev_curr >= cn.sig_height_loss_threshold_abs)
-
-                # Whether tall vegetation was partially or fully disturbed in the current interval (not counting fire-only disturbance).
+                # Whether tall vegetation (including in cropland/builtup) was partially disturbed (not including fire-only) or lost in the current interval.
                 # Conditions are:
-                # 1. Partial dist: A significant (>=5 m) height reduction during the current interval
-                # 2. Partial dist: A significant (>=5 m) height reduction over several intervals, with the threshold being reached during the current interval
-                # 3. Full dist: Full loss of tall vegetation during the interval (height went from >=5 m to < 5 m)
-                part_or_full_dist_in_curr_interval = sig_height_loss_prev_curr_abs or (first_time_sig_loss_from_max_height == 1) or tree_loss
+                # 1. Partial disturbance: tree cover change flag
+                # 2. Full loss: tree cover loss flag
+                part_or_full_dist_in_curr_year = (tree_cover_change_tree_cover_full_extent_curr in [cn.tree_cover_loss_code, cn.tree_cover_disturbance_code])
 
 
                 ### Starting output pixel values
@@ -825,7 +753,7 @@ def vegetation_fluxes(in_dict_uint8, in_dict_uint16, in_dict_int16, in_dict_int3
                             state_out = nu.accrete_node(node, 3)    # Permanent loss of mangroves to annual crops (123)
                             # print(f"Node code is {state_out}, permanent loss of mangroves to annual crops (123)")
 
-                        elif LC_curr == cn.builtup:
+                        elif LC_curr == cn.builtup_code:
                             state_out = nu.accrete_node(node, 4)    # Permanent loss of mangroves to builtup (124)
                             # print(f"Node code is {state_out}, permanent loss of mangroves to builtup (124)")
 
@@ -907,7 +835,7 @@ def vegetation_fluxes(in_dict_uint8, in_dict_uint16, in_dict_int16, in_dict_int3
 
 
                 ### Tree gain
-                elif tree_gain:  # Terrestrial non-trees converted to trees (2)
+                elif tree_cover_change_tree_cover_full_extent_curr == cn.tree_cover_gain_code:  # Terrestrial non-tree cover converted to tree cover (2)
                     node = nu.accrete_node(node, 2)
                     if all_planted_trees:  # Gain of planted trees (21)
                         node = nu.accrete_node(node, 1)
@@ -927,7 +855,7 @@ def vegetation_fluxes(in_dict_uint8, in_dict_uint16, in_dict_int16, in_dict_int3
                             c_dens_in_for_gain = c_dens_in
                     else:  # Gain of non-planted trees (22)
                         node = nu.accrete_node(node, 2)
-                        if GLAD_tall_veg_LC_curr:  # Gain of terrestrial natural forest (221)
+                        if tree_cover_standard_curr:  # Gain of terrestrial natural forest (221)
                             state_out = nu.accrete_node(node, 1)
                             RF_AGC_final_cell = natrl_forest_curve_0_5_AGC_RF   # Forces new forest to use the first interval of the age curve
                             RF_BGC_final = RF_AGC_final_cell * r_s_ratio_non_mang
@@ -1007,7 +935,7 @@ def vegetation_fluxes(in_dict_uint8, in_dict_uint16, in_dict_int16, in_dict_int3
                                     c_pools_EF_fire_non_CO2 = cn.all_non_soil_pools
                                     c_pools_EF_no_fire = cn.biomass_emissions_only
                                     rf_post_dist = short_veg_AGC_BGC_RF_adj
-                            elif LC_curr == cn.builtup:  # Full loss of non-oil palm planted trees to builtup (3123)
+                            elif LC_curr == cn.builtup_code:  # Full loss of non-oil palm planted trees to builtup (3123)
                                 node = nu.accrete_node(node, 3)
                                 if planted_forest_tree_crop_cell == 2:  # Full loss of non-oil palm tree crops to builtup (31231->312319/312312)
                                     node = nu.accrete_node(node, 1)
@@ -1061,7 +989,7 @@ def vegetation_fluxes(in_dict_uint8, in_dict_uint16, in_dict_int16, in_dict_int3
                                     c_pools_EF_fire_non_CO2 = cn.all_but_bgc_emissions
                                     c_pools_EF_no_fire = cn.biomass_emissions_only
                                     rf_post_dist = short_veg_AGC_BGC_RF_adj
-                            elif LC_curr == cn.builtup:  # Full loss of natural tree cover to builtup (3213->32139/32132)
+                            elif LC_curr == cn.builtup_code:  # Full loss of natural tree cover to builtup (3213->32139/32132)
                                 node = nu.accrete_node(node, 3)
                                 c_pools_EF_fire_CO2 = cn.all_non_soil_pools
                                 c_pools_EF_fire_non_CO2 = cn.all_non_soil_pools
@@ -1088,7 +1016,7 @@ def vegetation_fluxes(in_dict_uint8, in_dict_uint16, in_dict_int16, in_dict_int3
                                 c_pools_EF_fire_non_CO2 = cn.agc_emissions_only
                                 c_pools_EF_no_fire = cn.biomass_emissions_only
                                 rf_post_dist = short_veg_AGC_BGC_RF_adj
-                            elif LC_curr == cn.builtup:  # Full loss of trees in other land covers to builtup (3223->32239/32232)
+                            elif LC_curr == cn.builtup_code:  # Full loss of trees in other land covers to builtup (3223->32239/32232)
                                 node = nu.accrete_node(node, 3)
                                 c_pools_EF_fire_CO2 = cn.agc_emissions_only
                                 c_pools_EF_fire_non_CO2 = cn.agc_emissions_only
@@ -1116,7 +1044,7 @@ def vegetation_fluxes(in_dict_uint8, in_dict_uint16, in_dict_int16, in_dict_int3
                     node = nu.accrete_node(node, 4)
                     if interval_before_converted_to_oil_palm and (not oil_palm_pre_2000): # Non-planted trees with oil palm planted in the next interval (41->419/412)
                         node = nu.accrete_node(node, 1)
-                        part_or_full_dist_in_curr_interval = 1  # Force assignment of disturbance in this situation since it's not connected to height change
+                        part_or_full_dist_in_curr_year = 1  # Force assignment of disturbance in this situation since it's not connected to height change
                         c_pools_EF_fire_CO2 = cn.all_non_soil_pools
                         c_pools_EF_fire_non_CO2 = cn.all_non_soil_pools
                         c_pools_EF_no_fire = cn.all_non_soil_pools
@@ -1128,7 +1056,7 @@ def vegetation_fluxes(in_dict_uint8, in_dict_uint16, in_dict_int16, in_dict_int3
                             c_pools_EF_no_fire, c_dens_in, rf_post_dist, Cf_forest, Gef_ch4_forest, Gef_n2o_forest)
                     else:  # Trees remaining trees- no conversion to oil palm (42)
                         node = nu.accrete_node(node, 2)
-                        if part_or_full_dist_in_curr_interval:  # Trees partially disturbed in the current interval (421)
+                        if part_or_full_dist_in_curr_year:  # Trees partially disturbed in the current interval (421)
                             node = nu.accrete_node(node, 1)
                             if all_planted_trees:   # Oil palm/planted trees partially disturbed in the current interval (4211)
                                 node = nu.accrete_node(node, 1)
@@ -1196,7 +1124,7 @@ def vegetation_fluxes(in_dict_uint8, in_dict_uint16, in_dict_int16, in_dict_int3
                                 node = nu.accrete_node(node, 2)
                                 if GLAD_tall_veg_LC_curr:  # Natural forest not disturbed in the current interval (42221)
                                     node = nu.accrete_node(node, 1)
-                                    if (most_recent_year_not_tall_veg > 0) or (part_or_full_dist_in_earlier_intervals > 0):  # Young secondary natural forest (422211->4222119/4222112)
+                                    if (most_recent_year_not_tree_cover > 0) or (part_or_full_dist_in_earlier_year > 0):  # Young secondary natural forest (422211->4222119/4222112)
                                         node = nu.accrete_node(node, 1)
                                         RF_AGC_final_cell = natrl_forest_age_dependent_agc_rf
                                         RF_BGC_final = RF_AGC_final_cell * r_s_ratio_non_mang
@@ -1236,7 +1164,7 @@ def vegetation_fluxes(in_dict_uint8, in_dict_uint16, in_dict_int16, in_dict_int3
                              forest_age_end_of_interval) = nu.calc_T_T_no_disturbs(
                                 node, forest_age_start_of_interval, first_year_burned_during_interval,
                                 RF_AGC_final_cell, RF_BGC_final, c_pools_EF_fire_CO2, c_pools_EF_fire_non_CO2,
-                                interval_end_year, c_dens_in, most_recent_year_not_tall_veg,
+                                interval_end_year, c_dens_in, most_recent_year_not_tree_cover,
                                 Cf_forest_undisturbed, Gef_co2_forest, Gef_ch4_forest, Gef_n2o_forest,
                                 deadwood_c_ratio=deadwood_c_ratio, litter_c_ratio=litter_c_ratio)
 
@@ -1469,11 +1397,11 @@ def vegetation_fluxes(in_dict_uint8, in_dict_uint16, in_dict_int16, in_dict_int3
                 # Test/intermediate outputs
                 forest_age_end_of_interval_block[row, col] = forest_age_end_of_interval
                 gain_year_count_out_block[row, col] = gain_year_count
-                most_recent_year_not_tall_veg_block[row, col] = most_recent_year_not_tall_veg
+                most_recent_year_not_tree_cover_block[row, col] = most_recent_year_not_tree_cover
                 max_height_since_last_time_not_tall_veg_block[row, col] = max_height_since_last_time_not_tall_veg
                 first_time_sig_loss_from_max_height_block[row, col] = first_time_sig_loss_from_max_height
-                part_or_full_dist_in_earlier_intervals_block[row, col] = part_or_full_dist_in_earlier_intervals
-                part_or_full_dist_in_curr_interval_block[row, col] = part_or_full_dist_in_curr_interval
+                part_or_full_dist_in_earlier_year_block[row, col] = part_or_full_dist_in_earlier_year
+                part_or_full_dist_in_curr_year_block[row, col] = part_or_full_dist_in_curr_year
                 burned_in_current_interval_block[row, col] = burned_in_current_interval
                 agc_ef_out_block[row, col] = EF_AGC_out_cell
                 composite_primary_forest_block[row, col] = composite_primary_forest_cell
@@ -1516,11 +1444,11 @@ def vegetation_fluxes(in_dict_uint8, in_dict_uint16, in_dict_int16, in_dict_int3
         # Intermediate outputs
         out_dict_uint16[f"{cn.forest_age_output_pattern}_{interval_end_year}"] = forest_age_end_of_interval_block.copy()
         out_dict_uint8[f"{cn.gain_year_count_pattern}_{interval_end_year}"] = gain_year_count_out_block.copy()
-        out_dict_uint16[f"{cn.most_recent_year_not_tall_veg}_{model_start_year}_{interval_end_year}"] = most_recent_year_not_tall_veg_block.copy()    # Years represent from model start to current interval end
+        out_dict_uint16[f"{cn.most_recent_year_not_tall_veg}_{model_start_year}_{interval_end_year}"] = most_recent_year_not_tree_cover_block.copy()    # Years represent from model start to current interval end
         out_dict_uint8[f"{cn.max_height_since_last_time_not_tall_veg}_{interval_end_year}"] = max_height_since_last_time_not_tall_veg_block.copy()
         out_dict_uint8[f"{cn.first_time_sig_loss_from_max_height}_{interval_end_year}"] = first_time_sig_loss_from_max_height_block.copy()
-        out_dict_uint8[f"{cn.part_or_full_dist_in_earlier_intervals}_{interval_end_year}"] = part_or_full_dist_in_earlier_intervals_block.copy()
-        out_dict_uint8[f"{cn.part_or_full_dist_in_curr_interval}_{interval_end_year}"] = part_or_full_dist_in_curr_interval_block.copy()
+        out_dict_uint8[f"{cn.part_or_full_dist_in_earlier_intervals}_{interval_end_year}"] = part_or_full_dist_in_earlier_year_block.copy()
+        out_dict_uint8[f"{cn.part_or_full_dist_in_curr_interval}_{interval_end_year}"] = part_or_full_dist_in_curr_year_block.copy()
         out_dict_uint8[f"{cn.burned_in_interval}_{interval_end_year}"] = burned_in_current_interval_block.copy()
         out_dict_float32[f"{cn.agc_emission_factor}_{interval_end_year}"] = agc_ef_out_block.copy()
         out_dict_uint8[f"{cn.composite_primary_forest}_{interval_end_year}"] = composite_primary_forest_block.copy()
@@ -1569,11 +1497,6 @@ def calculate_and_upload_vegetation_fluxes(bounds, primary_forest_RF_array, part
 
     # Replaces the placeholder tile_id in the download data dictionary from main with the tile_id for this chunk
     updated_download_dict = uu.replace_tile_id_in_dict(download_dict_with_data_types, tile_id)
-
-    # Adds the uri for the global COGS of Global Pasture Watch median vegetation height for each year to the download dictionary
-    for year in cn.LC_years:
-        MVH_uri_year = cn.GPW_MVH_uri.replace('YYYY', str(year))
-        updated_download_dict[f"{cn.GPW_MVH_pattern}_{year}"] = [MVH_uri_year, 'Int16']
 
     # print("updated_download_dict:", updated_download_dict)
 
@@ -1662,7 +1585,6 @@ def calculate_and_upload_vegetation_fluxes(bounds, primary_forest_RF_array, part
                                                                                            partial_disturbance_EF_array,
                                                                                            mangrove_C_ratio_array,
                                                                                            start_year, end_year,
-                                                                                           interval_length_list,
                                                                                            output_years,
                                                                                            is_large_run, model_type)
 
@@ -1701,8 +1623,8 @@ def calculate_and_upload_vegetation_fluxes(bounds, primary_forest_RF_array, part
         del out_dict
 
     # print(out_dict_all_dtypes)
-    
-    
+
+
     ### Part 5: Computes summative flux outputs in numpy rather than numba.
     ### Necessary because emissions and removals (and CO2 vs. non-CO2 emissions) can independently be
     ### NoData for structural reasons -- plain addition inside numba would turn a real value into NoData
@@ -1932,7 +1854,7 @@ def main(cluster_name, model_type, run_local=False, no_stats=False, no_log=False
     main_logger.info(f"Tolerance for comparison between model and zarr chunk stat metrics: {cn.zarr_difference_tolerance}")
 
     interval_length_list = [cn.veg_modeL_increment] * cn.veg_end_year_count
-    # interval_length_list = [1, 1, 1, 1, 1, 1, 1, 1, 1]  # Expected for 2015-2024
+    # interval_length_list = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1]  # Expected for 2016-2025
     output_years = cn.veg_outputs_years
     main_logger.info(f"Interval durations: {interval_length_list} years")
     main_logger.info(f"Interval end years/Output years: {output_years}")
@@ -1965,7 +1887,7 @@ def main(cluster_name, model_type, run_local=False, no_stats=False, no_log=False
         retries = 1  # 1 retry of tasks if running large scale
         main_logger.info(f"Running as large-scale run model: {is_large_run}")
 
-    # Whenever the run is large-scale (final), force zarr creation
+    # Whenever the run is large-scale (final), require zarr creation
     if is_large_run:
         create_zarr = True
     main_logger.info(f"Create and populate global zarr: {create_zarr}")
@@ -1986,7 +1908,7 @@ def main(cluster_name, model_type, run_local=False, no_stats=False, no_log=False
     download_dict = {
         cn.r_s_ratio_non_mang_pattern: f"{cn.r_s_ratio_non_mang_dir}{sample_tile_id}_{cn.r_s_ratio_non_mang_pattern}.tif",
 
-        cn.drivers_pattern: f"{cn.drivers_path}{sample_tile_id}_{cn.drivers_pattern}.tif",
+        cn.drivers_processed_pattern: f"{cn.drivers_processed_dir}{sample_tile_id}_{cn.drivers_processed_pattern}.tif",
 
         cn.planted_forest_type_pattern: f"{cn.planted_forest_type_dir}{sample_tile_id}_{cn.planted_forest_type_pattern}.tif",
         cn.planted_forest_AGC_removal_factor_pattern: f"{cn.planted_forest_AGC_removal_factor_dir}{sample_tile_id}_{cn.planted_forest_AGC_removal_factor_pattern}.tif",
@@ -2040,11 +1962,22 @@ def main(cluster_name, model_type, run_local=False, no_stats=False, no_log=False
         download_dict[
             cn.litter_c_LC_masked_dens_pattern] = f"{cn.litter_c_2015_LC_masked_dir}{sample_tile_id}__{cn.litter_c_2015_LC_masked_pattern}.tif"
 
-    # Land cover, vegetation height, and burned area timeseries.
+    # Land cover, vegetation, and burned area timeseries.
     # Each burned area year needs to be in its own folder.
+    #TODO Need to determine which of these 8 next-gen inputs I actually need for the model. They're all listed here for completeness.
     for year in cn.LC_years:
-        download_dict[f"{cn.land_cover_pattern}_{year}"] = f"{cn.land_cover_annual_path}{year}/{sample_tile_id}.tif"
-        download_dict[f"{cn.vegetation_height_pattern}_{year}"] = f"{cn.vegetation_height_annual_path}{year}/{sample_tile_id}.tif"
+        download_dict[f"{cn.LCLU_standard_pattern}_{year}"] = f"{cn.LCLU_standard_path}{year}/{sample_tile_id}_{cn.LCLU_standard_pattern}_{year}.tif"
+        download_dict[f"{cn.LCLU_tree_cover_full_extent_pattern}_{year}"] = f"{cn.LCLU_tree_cover_full_extent_path}{year}/{sample_tile_id}_{cn.LCLU_tree_cover_full_extent_pattern}_{year}.tif"
+
+        download_dict[f"{cn.TCC_standard_pattern}_{year}"] = f"{cn.TCC_standard_path}{year}/{sample_tile_id}_{cn.TCC_standard_pattern}_{year}.tif"
+        download_dict[f"{cn.TCC_tree_cover_full_extent_pattern}_{year}"] = f"{cn.TCC_tree_cover_full_extent_path}{year}/{sample_tile_id}_{cn.TCC_tree_cover_full_extent_pattern}_{year}.tif"
+
+        download_dict[f"{cn.TCH_standard_pattern}_{year}"] = f"{cn.TCH_standard_path}{year}/{sample_tile_id}_{cn.TCH_standard_pattern}_{year}.tif"
+        download_dict[f"{cn.TCH_tree_cover_full_extent_pattern}_{year}"] = f"{cn.TCH_tree_cover_full_extent_path}{year}/{sample_tile_id}_{cn.TCH_tree_cover_full_extent_pattern}_{year}.tif"
+
+        download_dict[f"{cn.tree_cover_change_standard_pattern}_{year}"] = f"{cn.tree_cover_change_standard_path}{year}/{sample_tile_id}_{cn.tree_cover_change_standard_pattern}_{year}.tif"
+        download_dict[f"{cn.tree_cover_change_tree_cover_full_extent_pattern}_{year}"] = f"{cn.tree_cover_change_tree_cover_full_extent_path}{year}/{sample_tile_id}_{cn.tree_cover_change_tree_cover_full_extent_pattern}_{year}.tif"
+
         download_dict[f"{cn.burned_area_final_pattern}_{year}"] = f"{cn.full_bucket_prefix}/{cn.burned_area_final_dir}{year}/{sample_tile_id}_{cn.burned_area_final_pattern}_{year}.tif"
 
     # GMW mangrove extent timeseries depend on start year (not end year since GMW data ends in 2020)
@@ -2298,12 +2231,12 @@ def main(cluster_name, model_type, run_local=False, no_stats=False, no_log=False
                 # to get more real-time feedback on how the datasets compare (rather than waiting until after
                 # all zarr chunk stats have been calculated to do the metric comparisons).
                 chunks_count_exceeding, chunks_without_zarr_stats = zu.compare_dataset_year_chunk_stats(
-                    all_merged_tables,
-                    chunk_stats_variable_year_zarr,
-                    main_logger,
-                    tables_to_compare_dict,
-                    var_name,
-                    zarr_comparison_stats_path)
+                                                                    all_merged_tables,
+                                                                    chunk_stats_variable_year_zarr,
+                                                                    main_logger,
+                                                                    tables_to_compare_dict,
+                                                                    var_name,
+                                                                    zarr_comparison_stats_path)
 
                 # Total number of chunks that have differences in metrics between the model and zarr
                 # that exceed the tolerance

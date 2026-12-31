@@ -1872,7 +1872,7 @@ def compile_1x1_chunk_stats(all_1x1_stats, chunk_shapefile_uri, stage, no_upload
     timeseries_input_layers = (f'{cn.burned_area_final_pattern}|'
                                f'{cn.forest_disturbance_layer_name}|'
                                f'{cn.vegetation_height_pattern}|'
-                               f'{cn.land_cover_pattern}|'
+                               f'{cn.LCLU_regular_pattern}|'
                                f'{cn.mangrove_extent_processed_pattern}|'
                                f'{cn.GPW_MVH_pattern}')
 

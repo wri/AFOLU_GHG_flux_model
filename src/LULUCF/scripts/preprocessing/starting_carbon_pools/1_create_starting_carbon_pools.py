@@ -90,7 +90,7 @@ def create_starting_C_densities(in_dict_uint8, in_dict_uint16, in_dict_int16,
     precipitation_block = in_dict_int32[cn.precipitation_pattern]
     continent_ecozone_block = in_dict_int16[cn.continent_ecozone_pattern]
     climate_zone_block = in_dict_uint8[cn.climate_zone_pattern]
-    LC_composite_block = in_dict_uint8[cn.land_cover_pattern]  # LC composite of the year being processed. Pattern is the same regardless of starting year.
+    LC_composite_block = in_dict_uint8[cn.LCLU_regular_pattern]  # LC composite of the year being processed. Pattern is the same regardless of starting year.
     veg_height_block = in_dict_uint8[f"{cn.vegetation_height_pattern}_start_year"]  # Veg height of the year being processed. Pattern is the same regardless of starting year.
     mangrove_extent_block = in_dict_uint8[cn.mangrove_extent_processed_pattern]  # Veg height of the year being processed. Pattern is the same regardless of starting year.
 
@@ -705,7 +705,7 @@ def main(cluster_name, model_type, run_local=False, no_stats=False, no_log=False
     # Dictionary of data to download
     # No mangrove-specific AGB for 2015-- uses ESA CCI everywhere
     download_dict[agb_2015_pattern] = f"{agb_2015_dir_processed}{sample_tile_id}_{agb_2015_pattern}.tif"
-    download_dict[cn.land_cover_pattern] = f"{cn.land_cover_annual_path}2015/{sample_tile_id}.tif"
+    download_dict[cn.LCLU_regular_pattern] = f"{cn.LCLU_regular_path}2015/{sample_tile_id}.tif"
     download_dict[f"{cn.vegetation_height_pattern}_start_year"] = f"{cn.vegetation_height_annual_path}2015/{sample_tile_id}.tif"
     download_dict[cn.mangrove_extent_processed_pattern] = f"{cn.mangrove_extent_processed_dir}2015/{sample_tile_id}__{cn.mangrove_extent_processed_pattern}_2015.tif"
 

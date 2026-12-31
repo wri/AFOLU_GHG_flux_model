@@ -31,6 +31,8 @@ Coiled full run for Xu et al. regrowth rates (1 hr 52 min with 15x 8GB workers w
 python -m src.utilities.create_cluster -cn Hansenize_Xu_regrowth -n 15 -t 1 -m 8  # Didn't try different numbers of threads. Running overnight, so just let it take its time and be safe
 python -m src.LULUCF.scripts.preprocessing.hansenize_inputs -cn Hansenize_Xu_regrowth -p Xu_regrowth -bb -180 -40 180 30 -cs 10  # Because latitudinal range only extends from 34S to 28N.
 
+python -m src.utilities.create_cluster -cn drivers_2025 -n 10 -t 1 -m 32
+python -m src.LULUCF.scripts.preprocessing.hansenize_inputs -cn drivers_2025 -p drivers -bb -180 -60 180 80 -cs 10
 
 todo:
 - delete .keep in each processed directory
@@ -65,10 +67,10 @@ def main(cluster_name, process, bounding_box, chunk_size, run_local, no_upload):
     if 'drivers' in process:
         download_upload_dictionary["drivers"] = {
             'raw_dir': cn.drivers_raw_dir,
-            'raw_pattern': cn.drivers_pattern,
+            'raw_pattern': cn.drivers_raw_pattern,
             'vrt': f"/tmp/drivers.vrt",
             'processed_dir': cn.drivers_processed_dir,
-            'processed_pattern': cn.drivers_pattern
+            'processed_pattern': cn.drivers_processed_pattern
         }
 
     # Add Robinson et al. secondary natural forest growth rates
@@ -269,7 +271,7 @@ def main(cluster_name, process, bounding_box, chunk_size, run_local, no_upload):
 
         # Create a vrt from all raw input rasters
         main_logger.info(f"Submitting VRT build for {key}: {uu.timestr('time')}\n")
-        vrt_future = client.submit(uu.build_vrt_gdal_coiled, input_raster_list_s3, output_vrt_s3, items['vrt'], main_logger)
+        vrt_future = client.submit(uu.build_vrt_gdal_coiled, input_raster_list_s3, output_vrt_s3, items['vrt'])
         vrt_futures.append((key, vrt_future))
 
     # Wait for all VRTs to finish before moving on to step 3
@@ -392,7 +394,7 @@ def main(cluster_name, process, bounding_box, chunk_size, run_local, no_upload):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Hansenize AFOLU model raster inputs.")
-    parser.add_argument('-cn', '--cluster_name', help='Coiled cluster name')
+    parser.add_argument('-cn', '--cluster_name', required=False, help='Coiled cluster name')
     parser.add_argument('-p', '--processes', action='store', nargs='+', help='What datasets do you want to hansenize?')
     parser.add_argument('-bb', '--bounding_box', nargs=4, type=float, help='W, S, E, N (degrees)')
     parser.add_argument('-cs', '--chunk_size', type=float, help='Chunk size (degrees)')

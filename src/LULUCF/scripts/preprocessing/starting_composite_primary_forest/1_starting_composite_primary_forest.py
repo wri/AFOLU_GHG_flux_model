@@ -124,7 +124,7 @@ def create_and_upload_starting_composite_primary_forest(bounds, download_dict_wi
     calc_start = time.time()
 
     # Filters tcl_block to only where tcl occurred before 2015 (ignoring 0s)
-    pre_2015_tcl_mask = ((layers[cn.tree_cover_loss_pattern] > 0) & (layers[cn.tree_cover_loss_pattern] < 15)).astype(np.uint8)
+    pre_2015_tcl_mask = ((layers[cn.TCL_pattern] > 0) & (layers[cn.TCL_pattern] < 15)).astype(np.uint8)
 
     # Masks out any primary forest where TCL occurred before 2015
     primary_2015 = (layers[cn.primary_2001_pattern] * (1 - pre_2015_tcl_mask)).astype(np.uint8)
@@ -293,7 +293,7 @@ def main(cluster_name, model_type,
     download_dict = {
         cn.primary_2001_pattern : f"{cn.primary_2001_dir}{sample_tile_id}.tif",
         cn.ifl_2016_pattern: f"{cn.ifl_2016_dir}{sample_tile_id}.tif",
-        cn.tree_cover_loss_pattern: f"{cn.tree_cover_loss_dir}{cn.tree_cover_loss_pattern}_{sample_tile_id}.tif",
+        cn.TCL_pattern: f"{cn.TCL_dir}{cn.TCL_pattern}_{sample_tile_id}.tif",
         cn.forest_age_start_year_pattern: f"{cn.forest_age_2015_gap_filled_dir}{sample_tile_id}__{cn.forest_age_2015_gap_filled_pattern}.tif"
     }
 
