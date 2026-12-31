@@ -604,15 +604,15 @@ def vegetation_fluxes(in_dict_uint8, in_dict_uint16, in_dict_int16, in_dict_int3
 
                 # Tree presence at start and end of interval using the standard and tree cover full extent rasters
                 #TODO Need to determine which of these are actually needed
-                tree_cover_standard_prev = (LCLU_standard_prev in [cn.tree_cover_short_code, cn.tree_cover_tall_code])
-                tree_cover_standard_curr = (LCLU_standard_curr in [cn.tree_cover_short_code, cn.tree_cover_tall_code])
-                tree_cover_full_extent_prev = (LCLU_tree_cover_full_extent_prev in [cn.tree_cover_short_code, cn.tree_cover_tall_code])
-                tree_cover_full_extent_curr = (LCLU_tree_cover_full_extent_curr in [cn.tree_cover_short_code, cn.tree_cover_tall_code])
+                tree_cover_standard_prev = (LCLU_standard_prev in cn.tree_cover_codes)
+                tree_cover_standard_curr = (LCLU_standard_curr in cn.tree_cover_codes)
+                tree_cover_full_extent_prev = (LCLU_tree_cover_full_extent_prev in cn.tree_cover_codes)
+                tree_cover_full_extent_curr = (LCLU_tree_cover_full_extent_curr in cn.tree_cover_codes)
 
-                short_veg_standard_prev = (LCLU_standard_prev in [cn.grasslands_pastures_code, cn.shrublands_code])
-                short_veg_standard_curr = (LCLU_standard_curr in [cn.grasslands_pastures_code, cn.shrublands_code])
-                short_veg_full_extent_prev = (LCLU_tree_cover_full_extent_prev in [cn.grasslands_pastures_code, cn.shrublands_code])
-                short_veg_full_extent_curr = (LCLU_tree_cover_full_extent_curr in [cn.grasslands_pastures_code, cn.shrublands_code])
+                short_veg_standard_prev = (LCLU_standard_prev in cn.short_veg_codes)
+                short_veg_standard_curr = (LCLU_standard_curr in cn.short_veg_codes)
+                short_veg_full_extent_prev = (LCLU_tree_cover_full_extent_prev in cn.short_veg_codes)
+                short_veg_full_extent_curr = (LCLU_tree_cover_full_extent_curr in cn.short_veg_codes)
 
                 SDPT_planted_trees = (planted_forest_type_cell > 0)  # All SDPT planted trees
                 SDPT_oil_palm = (planted_forest_type_cell == cn.SDPT_oil_palm_code)  # Oil palm in SDPT planted trees
@@ -855,14 +855,14 @@ def vegetation_fluxes(in_dict_uint8, in_dict_uint16, in_dict_int16, in_dict_int3
                             c_dens_in_for_gain = c_dens_in
                     else:  # Gain of non-planted trees (22)
                         node = nu.accrete_node(node, 2)
-                        if tree_cover_standard_curr:  # Gain of terrestrial natural forest (221)
+                        if tree_cover_standard_curr:  # Gain of terrestrial natural forest (221) (gain limited to tree cover in standard LCLU)
                             state_out = nu.accrete_node(node, 1)
                             RF_AGC_final_cell = natrl_forest_curve_0_5_AGC_RF   # Forces new forest to use the first interval of the age curve
                             RF_BGC_final = RF_AGC_final_cell * r_s_ratio_non_mang
                             deadwood_c_ratio = deadwood_c_ratio_non_mang
                             litter_c_ratio = litter_c_ratio_non_mang
                             c_dens_in_for_gain = c_dens_in
-                        else:  # Gain of trees in other land covers (222) (uses c_dens_in_empty because ToF have no residual carbon in any pool. Causes mass-balance issue if there's residual deadwood or litter C.)
+                        else:  # Gain of trees in other land covers (222) (uses c_dens_in_empty because trees in other land cover have no residual carbon in any pool. Causes mass-balance issue if there's residual deadwood or litter C.)
                             state_out = nu.accrete_node(node, 2)
                             RF_AGC_final_cell = cn.trees_outside_forests_agc_rf_mid
                             RF_BGC_final = RF_AGC_final_cell * r_s_ratio_non_mang
@@ -872,42 +872,53 @@ def vegetation_fluxes(in_dict_uint8, in_dict_uint16, in_dict_int16, in_dict_int3
                     # NoData assignment and calculations for branch
                     EF_AGC_out_cell = np.nan  # Emissions not possible for branch (builds on any existing carbon), so emission factor given NoData
                     c_gross_emis_out = np.array([np.nan, np.nan, np.nan, np.nan]).astype('float32')  # Mg C/ha/interval
-                    non_co2_flux_out = np.array([np.nan, np.nan]).astype('float32')   # Emissions from fire not possible for tree gain
-                    composite_primary_forest_cell = 0   # Landcover class sets composite primary forest value to 0
+                    non_co2_flux_out = np.array([np.nan, np.nan]).astype('float32')   # Emissions from fire not possible for tree cover gain
+                    composite_primary_forest_cell = 0   # Gain sets composite primary forest value to 0
                     (c_gross_removals_out, c_dens_out, gain_year_count, forest_age_end_of_interval) = (
                                      nu.calc_NT_T(RF_AGC_final_cell, RF_BGC_final, c_dens_in_for_gain,
                                      deadwood_c_ratio=deadwood_c_ratio, litter_c_ratio=litter_c_ratio))
 
 
                 ### Tree loss
-                elif tree_loss:  # Trees converted to non-trees (3)
+                elif tree_cover_change_tree_cover_full_extent_curr == cn.tree_cover_loss_code:  # Trees converted to non-trees (3)
                     node = nu.accrete_node(node, 3)
                     if all_planted_trees:  # Full loss of planted trees (31)
                         node = nu.accrete_node(node, 1)
                         if all_oil_palm:  # Full loss of oil palm (incl. SDPT) (311)
                             node = nu.accrete_node(node, 1)
-                            if LC_curr == cn.cropland:  # Full loss of oil palm (incl. SDPT) to annual crops (3111->31119/31112)
+                            if LCLU_standard_curr == cn.cropland_code:  # Full loss of oil palm (incl. SDPT) to annual crops (3111->31119/31112)  (either LCLU standard or LCLU tree cover full extent should work here)
                                 node = nu.accrete_node(node, 1)
                                 c_pools_EF_fire_CO2 = cn.biomass_emissions_only
                                 c_pools_EF_fire_non_CO2 = cn.biomass_emissions_only
                                 c_pools_EF_no_fire = cn.biomass_emissions_only
                                 rf_post_dist = cropland_RF
-                            elif GLAD_short_veg_LC_curr:  # Full loss of oil palm (incl. SDPT) to short vegetation (3112->31129/31122)
+                            elif LCLU_standard_curr == cn.grassland_pasture_code:  # Full loss of oil palm (incl. SDPT) to grassland/pasture (3112->31129/31122)
                                 node = nu.accrete_node(node, 2)
                                 c_pools_EF_fire_CO2 = cn.biomass_emissions_only
                                 c_pools_EF_fire_non_CO2 = cn.biomass_emissions_only
                                 c_pools_EF_no_fire = cn.biomass_emissions_only
                                 rf_post_dist = short_veg_AGC_BGC_RF_adj
-                            else:  # Full loss of oil palm (incl. SDPT) to anything else (3113->31132)
+                            elif LCLU_standard_curr == cn.shrubland_code:  # Full loss of oil palm (incl. SDPT) to shrubland (3113->31139/31132)
                                 node = nu.accrete_node(node, 3)
-                                burned_in_curr_interval = 0  # This particular node can't have fire emissions, so this is forced to 0
+                                c_pools_EF_fire_CO2 = cn.biomass_emissions_only
+                                c_pools_EF_fire_non_CO2 = cn.biomass_emissions_only
+                                c_pools_EF_no_fire = cn.biomass_emissions_only
+                                rf_post_dist = short_veg_AGC_BGC_RF_adj
+                            elif LCLU_standard_curr == cn.non_veg_codes:  # Full loss of oil palm (incl. SDPT) to non-vegetated land cover (3114->31149/31142)
+                                node = nu.accrete_node(node, 4)
+                                c_pools_EF_fire_CO2 = cn.no_carbon_pools
+                                c_pools_EF_fire_non_CO2 = cn.no_carbon_pools
+                                c_pools_EF_no_fire = cn.biomass_emissions_only
+                                rf_post_dist = cn.no_post_dist_removals
+                            else:  # Full loss of oil palm (incl. SDPT) to anything else (3118->31189/31182)
+                                node = nu.accrete_node(node, 8)
                                 c_pools_EF_fire_CO2 = cn.no_carbon_pools
                                 c_pools_EF_fire_non_CO2 = cn.no_carbon_pools
                                 c_pools_EF_no_fire = cn.biomass_emissions_only
                                 rf_post_dist = cn.no_post_dist_removals
                         else:  # Full loss of non-oil palm planted trees (312)
                             node = nu.accrete_node(node, 2)
-                            if LC_curr == cn.cropland:  # Full loss of non-oil palm planted trees to annual crops (3121)
+                            if LCLU_standard_curr == cn.cropland_code:  # Full loss of non-oil palm planted trees to annual crops (3121)
                                 node = nu.accrete_node(node, 1)
                                 if planted_forest_tree_crop_cell == 2:  # Full loss of non-oil palm tree crops to annual crops (31211->312119/312112)
                                     node = nu.accrete_node(node, 1)
@@ -921,50 +932,54 @@ def vegetation_fluxes(in_dict_uint8, in_dict_uint16, in_dict_int16, in_dict_int3
                                     c_pools_EF_fire_non_CO2 = cn.all_non_soil_pools
                                     c_pools_EF_no_fire = cn.all_non_soil_pools
                                     rf_post_dist = cropland_RF
-                            elif GLAD_short_veg_LC_curr:  # Full loss of non-oil palm planted trees to short vegetation (3122)
+                            elif LCLU_standard_curr == cn.grassland_pasture_code: # Full loss of non-oil palm planted trees to grassland/pasture (3122)
                                 node = nu.accrete_node(node, 2)
-                                if planted_forest_tree_crop_cell == 2:  # Full loss of non-oil palm tree crops to short vegetation (31221->312219/312212)
+                                if planted_forest_tree_crop_cell == 2:  # Full loss of non-oil palm tree crops to grassland/pasture (31221->312219/312212)
                                     node = nu.accrete_node(node, 1)
                                     c_pools_EF_fire_CO2 = cn.biomass_emissions_only
                                     c_pools_EF_fire_non_CO2 = cn.biomass_emissions_only
                                     c_pools_EF_no_fire = cn.biomass_emissions_only
                                     rf_post_dist = short_veg_AGC_BGC_RF_adj
-                                else:  # Full loss of non-oil palm planted forest to short vegetation (31222->312229/312222)
+                                else:  # Full loss of non-oil palm planted forest to grassland/pasture (31222->312229/312222)
                                     node = nu.accrete_node(node, 2)
                                     c_pools_EF_fire_CO2 = cn.biomass_emissions_only
                                     c_pools_EF_fire_non_CO2 = cn.all_non_soil_pools
                                     c_pools_EF_no_fire = cn.biomass_emissions_only
                                     rf_post_dist = short_veg_AGC_BGC_RF_adj
-                            elif LC_curr == cn.builtup_code:  # Full loss of non-oil palm planted trees to builtup (3123)
+                            elif LCLU_standard_curr == cn.shrubland_code: # Full loss of non-oil palm planted trees to shrubland (3123)
                                 node = nu.accrete_node(node, 3)
-                                if planted_forest_tree_crop_cell == 2:  # Full loss of non-oil palm tree crops to builtup (31231->312319/312312)
+                                if planted_forest_tree_crop_cell == 2:  # Full loss of non-oil palm tree crops to shrubland (31231->312319/312312)
+                                    node = nu.accrete_node(node, 1)
+                                    c_pools_EF_fire_CO2 = cn.biomass_emissions_only
+                                    c_pools_EF_fire_non_CO2 = cn.biomass_emissions_only
+                                    c_pools_EF_no_fire = cn.biomass_emissions_only
+                                    rf_post_dist = short_veg_AGC_BGC_RF_adj
+                                else:  # Full loss of non-oil palm planted forest to shrubland (31232->312329/312322)
+                                    node = nu.accrete_node(node, 2)
+                                    c_pools_EF_fire_CO2 = cn.biomass_emissions_only
+                                    c_pools_EF_fire_non_CO2 = cn.all_non_soil_pools
+                                    c_pools_EF_no_fire = cn.biomass_emissions_only
+                                    rf_post_dist = short_veg_AGC_BGC_RF_adj
+                            elif LCLU_standard_curr == cn.non_veg_codes:  # Full loss of non-oil palm planted trees to non-vegetated (3124)
+                                node = nu.accrete_node(node, 3)
+                                if planted_forest_tree_crop_cell == 2:  # Full loss of non-oil palm tree crops to builtup (31241->312419/312412)
                                     node = nu.accrete_node(node, 1)
                                     c_pools_EF_fire_CO2 = cn.biomass_emissions_only
                                     c_pools_EF_fire_non_CO2 = cn.biomass_emissions_only
                                     c_pools_EF_no_fire = cn.biomass_emissions_only
                                     rf_post_dist = cn.no_post_dist_removals
-                                else:  # Full loss of non-oil palm planted forest to builtup (31232->312329/312322)
+                                else:  # Full loss of non-oil palm planted forest to builtup (31242->312429/312422)
                                     node = nu.accrete_node(node, 2)
                                     c_pools_EF_fire_CO2 = cn.biomass_emissions_only
                                     c_pools_EF_fire_non_CO2 = cn.all_non_soil_pools
                                     c_pools_EF_no_fire = cn.all_non_soil_pools
                                     rf_post_dist = cn.no_post_dist_removals
-                            else:  # Full loss of non-oil palm planted trees to anything else (3124)
-                                node = nu.accrete_node(node, 4)
-                                if planted_forest_tree_crop_cell == 2:  # Full loss of non-oil palm tree crops to anything else (31241->312412) (no fire emissions allowed)
-                                    node = nu.accrete_node(node, 1)
-                                    burned_in_curr_interval = 0  # This particular node can't have fire emissions, so this is forced to 0
-                                    c_pools_EF_fire_CO2 = cn.no_carbon_pools
-                                    c_pools_EF_fire_non_CO2 = cn.no_carbon_pools
-                                    c_pools_EF_no_fire = cn.biomass_emissions_only
-                                    rf_post_dist = cn.no_post_dist_removals
-                                else:  # Full loss of non-oil palm planted forest to anything else (31242->312422) (no fire emissions allowed)
-                                    node = nu.accrete_node(node, 2)
-                                    burned_in_curr_interval = 0  # This particular node can't have fire emissions, so this is forced to 0
-                                    c_pools_EF_fire_CO2 = cn.no_carbon_pools
-                                    c_pools_EF_fire_non_CO2 = cn.no_carbon_pools
-                                    c_pools_EF_no_fire = cn.biomass_emissions_only
-                                    rf_post_dist = cn.no_post_dist_removals
+                            else:  # Full loss of non-oil palm planted trees to anything else (3128)
+                                node = nu.accrete_node(node, 8)
+                                c_pools_EF_fire_CO2 = cn.no_carbon_pools
+                                c_pools_EF_fire_non_CO2 = cn.no_carbon_pools
+                                c_pools_EF_no_fire = cn.biomass_emissions_only
+                                rf_post_dist = cn.no_post_dist_removals
                     else:  # Full loss of non-planted trees (32)
                         node = nu.accrete_node(node, 2)
                         if GLAD_tall_veg_LC_prev:  # Full loss of natural tree cover (321)

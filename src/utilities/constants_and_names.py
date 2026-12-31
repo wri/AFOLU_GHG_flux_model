@@ -195,10 +195,15 @@ snow_ice_code = 2
 bare_sparse_veg_code = 3
 builtup_code = 4
 cropland_code = 5
-grasslands_pastures_code = 6
-shrublands_code = 7
-tree_cover_short_code = 8  # 2-5 m
-tree_cover_tall_code = 9  # >=5 m
+grassland_pasture_code = 6
+shrubland_code = 7
+tree_cover_short_code = 8  # height 2-5 m
+tree_cover_tall_code = 9  # height >=5 m
+
+# Groups of codes
+short_veg_codes = [grassland_pasture_code, shrubland_code]
+tree_cover_codes = [tree_cover_short_code, tree_cover_tall_code]
+non_veg_codes = [LCLU_nodata_code, permanent_water_code, snow_ice_code, bare_sparse_veg_code, builtup_code]
 
 # Tree cover change
 tree_cover_no_change_code = 0
